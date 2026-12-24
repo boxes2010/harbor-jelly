@@ -7,7 +7,7 @@ import { buildHarbor, type Harbor } from './harbor'
 import { BLOCK, smooth } from './kit'
 import { Life } from './life'
 import { Events } from './sim/events'
-import { Game, HULL_PAINTS, UPGRADES, type Port, type Works } from './sim/game'
+import { Game, HULL_PAINTS, TOWN, UPGRADES, type Port, type TownId, type Works } from './sim/game'
 import { Terminal, type Target } from './sim/terminal'
 import { payout, windfall } from './sound'
 import { hourAt } from './sim/clock'
@@ -17,6 +17,10 @@ import { UI } from './ui'
 import { Water } from './water'
 
 const FRAME = 1 / 30
+// Running fast: the longest step of play, the milliseconds of each frame it may take, and between saves.
+const STEP = 0.05
+const BUDGET = 36
+const SAVE_GAP = 2000
 // Two views: close up, which is dragged along the quay, and the whole port. While the build tray is open
 // the camera shows the whole port and lifts it clear of the tray.
 const VIEW = { width: 13, margin: 0.4, lift: 0.17, height: 1.95, fov: 12, pitch: 0.42, y: 0.16, z: -0.08 }
@@ -114,6 +118,8 @@ if (params.has('cranes')) {
   game.port.cranes = game.port.cranes.map((_, berth) => cranes[berth] ?? 0)
   game.port.levels.crane = cranes.reduce((sum, n) => sum + n, 0) - 1
 }
+// ?town=<n> takes every place in the town that many steps, or as far as it goes.
+if (params.has('town')) for (const { id, max } of TOWN) game.port.levels[id] = Math.min(max, Number(params.get('town')))
 if (params.has('wide')) game.wide = true
 if (params.has('x')) viewX = Number(params.get('x'))
 aim()
@@ -127,6 +133,8 @@ interface World {
   water: Water
   harbor: Harbor
   terminal: Terminal
+  // The town as it was last drawn.
+  grown: Record<TownId, number>
 }
 const worlds: World[] = []
 
@@ -134,6 +142,8 @@ function open(port: Port): World {
   const water = new Water()
   const harbor = buildHarbor(port.def)
   const terminal = new Terminal(game, port, water)
+  harbor.town.grow(port.levels)
+  terminal.townPart = (place, step) => harbor.town.part(place, step)
   const root = new THREE.Group()
   root.add(harbor.group, terminal.group, water.mesh, water.meniscus)
   const onScreen = () => fx.enabled && game.port === port
@@ -151,7 +161,7 @@ function open(port: Port): World {
     fx.stamp(at, document.getElementById('permits')!, () => ui.stamped())
     if (game.sound && bonus > 0) (bonus >= WINDFALL ? windfall : payout)()
   }
-  const world = { port, root, water, harbor, terminal }
+  const world: World = { port, root, water, harbor, terminal, grown: { ...port.levels } }
   worlds.push(world)
   scene.add(root)
   return world
@@ -177,15 +187,64 @@ const fixedHour = params.has('hour') ? Number(params.get('hour')) % 24 : null
 const fixedWeather = params.get('weather') as WeatherName | null
 let skyOver: Port | null = null
 
+// One step of the game itself, with nothing drawn. Returns true when it is time to save.
+function step(dt: number): boolean {
+  const saving = game.tick(dt)
+  for (const world of worlds) world.terminal.update(dt)
+  events.update()
+  return saving
+}
+function save(): void {
+  for (const world of worlds) world.terminal.snapshot()
+  game.save()
+}
+// Runs the game many times faster than life, in the same small steps as ever so that it plays out the same.
+// It stops for the frame when the time is up, so a slow machine falls short of the speed asked for instead of
+// freezing. Coins and wakes are left out. Returns the seconds of play it got through.
+let savedAt = 0
+let unsaved = false
+function rush(seconds: number, budget = Infinity): number {
+  const began = performance.now()
+  const effects = fx.enabled
+  fx.enabled = false
+  for (const world of worlds) world.water.calm = world.terminal.hasty = true
+  let done = 0
+  let last = false
+  while (!last && seconds - done > 1e-6) {
+    const dt = Math.min(STEP, seconds - done)
+    done += dt
+    // The last step before the frame is a whole one, so that blueprints and the like are up to date.
+    last = seconds - done <= 1e-6 || performance.now() - began >= budget
+    if (last) for (const world of worlds) world.water.calm = world.terminal.hasty = false
+    if (step(dt)) unsaved = true
+  }
+  for (const world of worlds) world.water.calm = world.terminal.hasty = false
+  fx.enabled = effects
+  if (unsaved && began - savedAt > SAVE_GAP) {
+    savedAt = began
+    unsaved = false
+    save()
+  }
+  return done
+}
+
 function update(dt: number): void {
+  if (step(dt)) save()
+  scenery(dt)
+}
+
+// Everything round the port that is only there to be looked at.
+function scenery(dt: number): void {
   time += dt
   const here = worldOf(game.port)
+  // Days that pass in seconds would only flicker, so the sky is held at noon.
+  const racing = game.speed >= 100
   // A storm is the game's doing. All other weather is only scenery, and each port has its own.
   // A typhoon on its way clouds over and brings rain ahead of it.
   const weather = here.terminal.storm ? 'storm' : here.terminal.signal !== null ? 'rain'
-    : fixedWeather ?? forecast(game.time, here.port.def.look, game.ports.indexOf(here.port))
+    : fixedWeather ?? (racing ? 'fair' : undefined) ?? forecast(game.time, here.port.def.look, game.ports.indexOf(here.port))
   const whole = smooth(far)
-  sky.update(dt, fixedHour ?? hourAt(game.time), WEATHERS[weather], {
+  sky.update(dt, fixedHour ?? (racing ? 13 : hourAt(game.time)), WEATHERS[weather], {
     x: viewX + (WEST + FULL_WIDTH / 2 - viewX) * whole,
     span: closeWidth() + (FULL_WIDTH - closeWidth()) * whole,
     tall: Math.max((VIEW.width + (FULL_WIDTH - VIEW.width) * whole) / camera.aspect, VIEW.height),
@@ -198,18 +257,19 @@ function update(dt: number): void {
     const x = BLOCK.x0 + 0.5 + Math.random() * (BLOCK.x1 - BLOCK.x0 - 1)
     here.water.disturb(x, 0.1 + Math.random() * 0.95, (Math.random() - 0.5) * size, 0.2)
   }
-  const saving = game.tick(dt)
-  for (const world of worlds) world.terminal.update(dt)
-  if (saving) {
-    for (const world of worlds) world.terminal.snapshot()
-    game.save()
-  }
-  events.update()
   here.water.update(dt)
   life.update(dt, sky.night)
-  here.harbor.lamp.rotation.y += dt * 0.9
-  for (const spinner of here.harbor.spinners) spinner.object.rotation.z += dt * spinner.speed
-  for (const f of here.harbor.floaters) {
+  const { town } = here.harbor
+  const news = TOWN.find(({ id }) => here.grown[id] !== here.port.levels[id])
+  if (news) {
+    here.grown = { ...here.port.levels }
+    const at = town.grow(here.port.levels, news.id)
+    if (at) here.terminal.onBuilt(at)
+  }
+  town.update(dt)
+  town.lamp.rotation.y += dt * 0.9
+  for (const spinner of town.spinners) spinner.object.rotation.z += dt * spinner.speed
+  for (const f of [...here.harbor.floaters, ...town.floaters]) {
     const h = here.water.height(f.x, f.z)
     f.object.position.set(f.x, h, f.z)
     f.object.rotation.z = Math.atan2(here.water.height(f.x + f.span, f.z) - here.water.height(f.x - f.span, f.z), f.span * 2)
@@ -308,7 +368,8 @@ const draw = params.has('flat') ? () => renderer.render(scene, camera) : () => {
 
 const fastForward = Number(params.get('ff') ?? 0)
 if (fastForward) {
-  for (let i = 0; i < fastForward / FRAME; i++) update(FRAME)
+  rush(fastForward)
+  scenery(FRAME)
   const { port, terminal } = worldOf(game.port)
   console.log('STATS ' + JSON.stringify({
     port: port.def.name, minutes: Math.round(game.time / 60), money: Math.round(game.money),
@@ -412,13 +473,18 @@ if (params.has('fps')) {
   setTimeout(sample, 500)
 }
 
-const speed = Number(params.get('speed') ?? 1)
+if (params.has('speed')) game.speed = Number(params.get('speed'))
 let last = performance.now()
 renderer.setAnimationLoop((now) => {
   const elapsed = (now - last) / 1000
   if (elapsed < FRAME - 0.002 || document.hidden) return
   last = now
-  for (let i = 0; i < speed; i++) update(Math.min(elapsed, 0.05))
+  const moment = Math.min(elapsed, 0.05)
+  if (game.speed === 1) update(moment)
+  else {
+    ui.pace(rush(moment * game.speed, BUDGET), elapsed)
+    scenery(moment)
+  }
   ui.frame(elapsed)
   fx.locate(worldOf(game.port).terminal.previewSpot)
   if (pointer && held === null) {
@@ -426,12 +492,19 @@ renderer.setAnimationLoop((now) => {
     ui.point(target, pointer.x, pointer.y)
     canvas.style.cursor = target ? 'pointer' : closeUp() ? 'grab' : 'default'
   }
-  const farGoal = game.wide || ui.managing ? 1 : 0
-  const liftGoal = ui.managing ? 1 : 0
+  // The Town tab goes to the town. Every other tab shows the whole port.
+  const farGoal = !ui.visiting && (game.wide || ui.managing) ? 1 : 0
+  if (ui.visiting) {
+    viewX += (BLOCK.x1 - viewX) * Math.min(1, elapsed * 6)
+    aim()
+  }
+  // The town is lifted less: with the chips out of the way there is room for its roofs.
+  const liftGoal = ui.visiting ? 0.42 : ui.managing ? 1 : 0
   if (far !== farGoal || lifted !== liftGoal) {
     const step = elapsed / 0.5
-    far = Math.min(1, Math.max(0, far + Math.sign(farGoal - far) * step))
-    lifted = Math.min(1, Math.max(0, lifted + Math.sign(liftGoal - lifted) * step))
+    const towards = (from: number, to: number) => from + Math.sign(to - from) * Math.min(step, Math.abs(to - from))
+    far = towards(far, farGoal)
+    lifted = towards(lifted, liftGoal)
     aim()
   }
   draw()

@@ -8,6 +8,7 @@ const OLD_SAVE_KEY = 'harbor-jelly-save-v1'
 const AWAY_CAP = 8 * 3600
 const AWAY_SHARE = 0.5
 const SAVE_EVERY = 10
+export const SPEEDS = [1, 10, 50, 100, 500]
 
 // The council stamps the port's record for every ship that leaves on time. This many stamps make a permit.
 export const STAMPS_PER_PERMIT = 10
@@ -40,14 +41,17 @@ export interface Price {
 
 export type UpgradeId =
   | 'berth' | 'dredge' | 'tug' | 'gang' | 'crane' | 'craneSpeed' | 'carrier' | 'carrierSpeed'
-  | 'yardBlock' | 'stackHeight' | 'yardCrane' | 'gate'
+  | 'yardBlock' | 'stackHeight' | 'yardCrane' | 'gate' | TownId
+// What the town beside the port can be given.
+export type TownId = 'homes' | 'gardens' | 'lamps' | 'market' | 'cafes' | 'promenade' | 'jetty' | 'landmarks' | 'cats'
 
 // The four links of the port's chain, in the order a box passes through them.
 export type ChainStage = 'Berth' | 'Cranes' | 'Yard' | 'Gate'
 
 export interface Upgrade {
   id: UpgradeId
-  stage: ChainStage
+  // The link of the chain it belongs to, or the town, which is no link of it.
+  stage: ChainStage | 'Town'
   name: string
   // One short line for the card, then the full sentence, then what the next level changes.
   effect: (level: number) => string
@@ -62,7 +66,10 @@ export interface Upgrade {
 // The share of its full price that each of an upgrade's first levels goes for, so that a new port has something
 // to buy every minute or so. Berths and dredging, which wait on permits, and gangs are never cut.
 const OPENING = [0.25, 0.4, 0.55, 0.7, 0.85]
-const FULL_PRICE: UpgradeId[] = ['berth', 'dredge', 'gang']
+const FULL_PRICE: UpgradeId[] = [
+  'berth', 'dredge', 'gang',
+  'homes', 'gardens', 'lamps', 'market', 'cafes', 'promenade', 'jetty', 'landmarks', 'cats',
+]
 
 const SIZES = ['Feeder', 'Panamax', 'Neo-Panamax']
 export const CRANES_PER_BERTH = 3
@@ -279,6 +286,33 @@ export const UPGRADES: Upgrade[] = [
     delta: (n) => `Gate lanes ${n + 1} → ${n + 2}`,
   },
 ]
+
+// The town beside the port. Nothing here speeds a box up: every step puts something new in the streets, and a
+// handsomer town makes ships pay the port more (`Port.appeal`). The first steps cost pocket money and the last
+// ones the best part of a day's takings, so that a port has something to save for long after its quay is full.
+const appeal = () => `Ships pay ${TOWN_PAYS * 100}% more`
+export const TOWN: (Upgrade & { id: TownId })[] = ([
+  ['homes', 'Homes', 8, 300, 3.2, 'Houses along the waterfront, then up on the terrace.'],
+  ['gardens', 'Gardens', 6, 200, 5, 'Trees, hedges and flower beds.'],
+  ['lamps', 'Street lamps', 5, 400, 6, 'Lamps along both sides of the street, lit from dusk.'],
+  ['market', 'Market square', 5, 1000, 5.5, 'Stalls, a fountain and bunting on the square.'],
+  ['cafes', 'Cafés', 5, 800, 5.5, 'Tables under parasols, and people to sit at them.'],
+  ['promenade', 'Promenade', 5, 600, 6, 'Benches by the water, and people out for a walk.'],
+  ['jetty', 'Town boats', 5, 1500, 5, 'Boats of the town\'s own, moored at the jetty.'],
+  ['landmarks', 'Landmarks', 6, 3000, 3.6, 'The buildings a harbour is known by. Each has its own.'],
+  ['cats', 'Harbour cats', 8, 500, 3.2, 'Another stray given a home. Each picks a spot and stays there.'],
+] as const).map(([id, name, max, first, step, desc]) => ({
+  id, name, max, desc, stage: 'Town', cost: (n: number) => first * step ** n, effect: appeal,
+  delta: (n: number) => `${name} ${n} → ${n + 1}`,
+}))
+// How much more ships pay for each step taken in the town, as a share.
+export const TOWN_PAYS = 0.01
+// What a town is called once it has taken so many steps. Each new name comes with a permit.
+export const TOWN_RANKS = [
+  { from: 0, name: 'Hamlet' }, { from: 8, name: 'Village' }, { from: 20, name: 'Town' }, { from: 36, name: 'City' },
+  { from: 53, name: 'Pride of the coast' },
+]
+export const upgradeOf = (id: UpgradeId): Upgrade => [...UPGRADES, ...TOWN].find((u) => u.id === id)!
 
 export interface Contract {
   id: string
@@ -615,6 +649,7 @@ export class Port {
   levels: Record<UpgradeId, number> = {
     berth: 0, dredge: 0, tug: 0, gang: 0, crane: 0, craneSpeed: 0, carrier: 0, carrierSpeed: 0,
     yardBlock: 0, stackHeight: 0, yardCrane: 0, gate: 0,
+    homes: 0, gardens: 0, lamps: 0, market: 0, cafes: 0, promenade: 0, jetty: 0, landmarks: 0, cats: 0,
   }
   contracts: string[]
   stats = { boxes: 0, ships: 0, onTime: 0, late: 0, trucks: 0, diverted: 0, earned: 0, share: 0, wages: 0, best: 0, jobs: 0 }
@@ -675,6 +710,19 @@ export class Port {
   // follow it, so a port is as easy to bring on whichever one it is and however many came before.
   get size(): number {
     return this.def.contracts[0].fee / PORTS[0].contracts[0].fee
+  }
+
+  // The steps taken in the town, what they make of it, and how many times the bare price they make ships pay.
+  get townSteps(): number {
+    return TOWN.reduce((sum, { id }) => sum + this.levels[id], 0)
+  }
+
+  get townRank(): number {
+    return TOWN_RANKS.filter((rank) => this.townSteps >= rank.from).length - 1
+  }
+
+  get appeal(): number {
+    return 1 + TOWN_PAYS * this.townSteps
   }
 
   // What the port has kept: its takings less the company's cut and the wages.
@@ -856,7 +904,7 @@ export class Port {
     if (id === 'dredge') return this.def.rules?.deepest ?? 2
     if (id === 'yardBlock') return this.plots.length - START_BLOCKS
     if (id === 'gang') return (GANGS_PER_YARD - 1) * this.works.length
-    return UPGRADES.find((u) => u.id === id)!.max
+    return upgradeOf(id).max
   }
 
   // Brings the placements in line with the counts. Old saves and the dev switches only set counts.
@@ -966,6 +1014,8 @@ export class Port {
       case 'yardBlock':
         if (at >= 0 && !this.plots.includes(at)) return 'The city keeps this ground'
         return at < 0 || blocks.includes(at) || this.beside(at) ? null : 'Open a block next to it first'
+      case 'cats':
+        return levels.cats >= levels.homes && levels.cats < this.maxLevel('cats') ? 'Needs another home: every cat wants a doorstep' : null
       case 'gate':
         return 1 + levels.gate >= blocks.length ? 'Needs another yard block: each lane needs a block for its trucks' : null
       default:
@@ -1071,7 +1121,7 @@ export class Port {
   // What a ship's on-time bonus comes to, given the share of her window she used, and how to describe it.
   reward(bonus: number, used: number): { sum: number; note: string } {
     const pace = PACE.find((p) => used <= p.within)
-    const run = 1 + this.run
+    const run = (1 + this.run) * this.appeal
     const note = [pace ? `${pace.name} ×${pace.pays}` : 'On time', this.streak > 0 ? `${this.streak + 1} in a row` : '']
     return { sum: Math.round((bonus * (pace?.pays ?? 1) * run) / 10) * 10, note: note.filter(Boolean).join(' · ') }
   }
@@ -1140,6 +1190,8 @@ export class Game {
   // God mode: everything is free. Nothing is short and nothing is spent, so the real balances are
   // untouched when it is switched off. What has to be built first still has to be.
   god = false
+  // How many times faster than life the game runs, for testing. Never saved: every session starts at 1.
+  speed = 1
   awayNote = ''
   time = 0
   persist = true
@@ -1206,7 +1258,7 @@ export class Game {
   }
 
   price(port: Port, id: UpgradeId): Price {
-    const upgrade = UPGRADES.find((u) => u.id === id)!
+    const upgrade = upgradeOf(id)
     const level = port.levels[id]
     const opening = FULL_PRICE.includes(id) ? 1 : OPENING[level] ?? 1
     return {
@@ -1249,8 +1301,10 @@ export class Game {
     if (port.level(offer) >= port.max(offer) || port.needs(offer) !== null) return
     port.settle()
     if (!this.pay(this.price(port, id), port)) return
+    const rank = port.townRank
     port.build(offer)
     port.settle()
+    if (port.townRank > rank) port.permits++
     // Someone has to work it: nobody is taken on in god mode, so a hand is found from nowhere.
     const trade = TRADE_OF[id]
     if (trade && this.god) port.conjure()

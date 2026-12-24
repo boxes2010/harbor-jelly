@@ -66,6 +66,8 @@ svg { display: block; width: 100%; height: 100%; }
 
 /* Status, top right. */
 #hud { position: fixed; right: 10px; top: 8px; display: flex; align-items: center; gap: 6px; }
+/* While the town is being built up, only the cash that pays for it stays: the rest would cover its roofs. */
+.visiting #hud > :not(#cash) { visibility: hidden; }
 .chip { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; }
 .chip .cap { font: 700 10.5px/1 var(--font); color: var(--c-inkSoft); }
 .chip b { font: 900 13px/1 var(--font); font-variant-numeric: tabular-nums; }
@@ -435,6 +437,11 @@ svg { display: block; width: 100%; height: 100%; }
   width: 270px; display: grid; grid-template-columns: 1fr 1fr; align-content: center; justify-items: start;
   gap: 8px 14px; padding: 0 4px;
 }
+/* How fast the game runs, for testing. */
+.speeds { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 5px; }
+.speeds .pick { justify-content: center; min-width: 50px; }
+#speed { border: 0; cursor: pointer; background: var(--c-ink); color: var(--c-white); }
+#speed[hidden] { display: none; }
 .switch { display: flex; align-items: center; gap: 9px; padding: 0; border: 0; background: none; text-align: left; }
 .switch i {
   flex: none; position: relative; width: 34px; height: 19px; border-radius: 10px;

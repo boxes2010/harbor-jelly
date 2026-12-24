@@ -34,7 +34,55 @@ const helmet = (x: number, y: number, tone: Tone, band: Tone) =>
   `<path d="M${x} ${y}a6 6 0 0112 0z" ${fill(tone)}/>` + rect(x - 1.6, y - 0.4, 15.2, 2.8, 1.4, band)
 const gang = helmet(3, 16, 'signalYellow', 'amber') + helmet(10, 24, 'signalYellow', 'amber') + spanner
 
+const house = (x: number, y: number, w: number, h: number, wall: Tone, roof: Tone) =>
+  rect(x, y, w, h, 1, wall, edge) + `<path d="M${x - 1.6} ${y + 0.6}L${x + w / 2} ${y - w * 0.55}L${x + w + 1.6} ${y + 0.6}z" ${fill(roof)} stroke="var(--c-${roof})" stroke-width="1.2" stroke-linejoin="round"/>`
+const dot = (x: number, y: number, r: number, tone: Tone) => `<circle cx="${x}" cy="${y}" r="${r}" ${fill(tone)}/>`
+const ground = (tone: Tone) => rect(2, 26.6, 28, 2.6, 1.3, tone)
+
 export const ICONS: Record<UpgradeId, string> = {
+  homes: svg(
+    ground('cobble') + house(4, 14, 10, 13, 'faluRed', 'slate') + house(17, 17, 11, 10, 'ochre', 'roofTile')
+    + rect(6.4, 16.6, 2.2, 2.8, 0.5, 'windowGlow') + rect(10, 16.6, 2.2, 2.8, 0.5, 'windowGlow') + rect(7.6, 21.6, 3, 5.2, 0.6, 'timberDark')
+    + rect(19.4, 19.6, 2.4, 2.8, 0.5, 'windowGlow') + rect(23.6, 21.6, 2.8, 5.2, 0.6, 'timberDark'),
+  ),
+  gardens: svg(
+    ground('grass') + rect(11, 17, 2.8, 10, 1, 'timber') + dot(12.4, 10.6, 7.4, 'leaf') + dot(17, 13.4, 4.4, 'leafLight')
+    + rect(18.4, 22.6, 11, 4.6, 2, 'moss') + dot(20.8, 22.4, 1.7, 'pink') + dot(24.2, 21.8, 1.7, 'signalYellow') + dot(27.4, 22.6, 1.7, 'coral'),
+  ),
+  lamps: svg(
+    ground('cobble') + dot(20.6, 9.6, 6.4, 'lampWarm') + rect(10.4, 6, 2.6, 21, 1.2, 'iron') + rect(8, 24.6, 7.4, 2.6, 1.2, 'iron')
+    + rect(10.4, 5, 11.4, 2.4, 1.2, 'iron') + dot(20.6, 9.8, 3, 'lampAmber'),
+  ),
+  market: svg(
+    ground('cobble') + rect(5, 12, 2, 15, 0.8, 'timber') + rect(25, 12, 2, 15, 0.8, 'timber') + rect(4, 19.4, 24, 3.2, 1, 'timber')
+    + [0, 1, 2, 3, 4, 5].map((k) => rect(3 + k * 4.4, 6, 4.4, 7.4, 1.2, k % 2 ? 'white' : 'signalRed')).join('')
+    + dot(9.6, 18, 2.2, 'orange') + dot(14, 18, 2.2, 'leaf') + dot(18.4, 18, 2.2, 'signalYellow') + dot(22.6, 18, 2.2, 'signalRed'),
+  ),
+  cafes: svg(
+    ground('cobble') + rect(14.8, 8, 2.4, 19, 1, 'white', edge)
+    + `<path d="M3 13.4q13-14.6 26 0z" ${fill('teal')}/><path d="M11.6 13.4q4.4-14 8.8 0z" ${fill('cream')}/>`
+    + rect(8, 19, 16, 2.6, 1.2, 'timber') + rect(19, 15.4, 3.6, 3.8, 1, 'tile', edge),
+  ),
+  promenade: svg(
+    ground('stone') + line('M2 30.6h28', 'teal', 1.6) + rect(3.4, 14.4, 17.2, 3, 1.2, 'timber') + rect(3.4, 19.4, 17.2, 2.8, 1.2, 'timber')
+    + rect(5, 21, 2, 6, 0.8, 'iron') + rect(17, 21, 2, 6, 0.8, 'iron') + rect(23.6, 16.4, 5.2, 10.4, 2.4, 'violet') + dot(26.2, 13, 2.9, 'clay'),
+  ),
+  jetty: svg(
+    line('M2 28.4q3.5-2.6 7 0t7 0 7 0 7 0', 'teal', 2.2) + rect(14.8, 4, 1.8, 17, 0.8, 'timber')
+    + `<path d="M17.8 5.4L26.6 18H17.8z" ${fill('white')} ${edge}/><path d="M13.6 8L6.4 18h7.2z" ${fill('signalRed')}/>`
+    + `<path d="M3.6 20h24.8l-3 5.2q-.6 1-1.8 1H8.6q-1.2 0-1.8-1z" ${fill('navy')}/>`,
+  ),
+  landmarks: svg(
+    ground('cobble') + rect(5, 17, 22, 10, 1.2, 'cream', edge) + rect(12, 9, 8, 18, 1, 'white', edge)
+    + `<path d="M10.8 9.4L16 2l5.2 7.4z" ${fill('copper')}/>` + dot(16, 13, 2.4, 'signalYellow') + rect(14.2, 21, 3.6, 6, 1.4, 'timberDark')
+    + rect(7.2, 20, 2.6, 3.4, 0.6, 'windowGlow') + rect(22.2, 20, 2.6, 3.4, 0.6, 'windowGlow'),
+  ),
+  cats: svg(
+    ground('cobble') + line('M22 24.6q6 0 5.4-7', 'orange', 3) + `<ellipse cx="16" cy="21.4" rx="7" ry="6.6" ${fill('orange')}/>`
+    + `<path d="M8.6 11V3.6l5 3.4zM23.4 11V3.6l-5 3.4z" ${fill('orange')} stroke="var(--c-orange)" stroke-width="1.2" stroke-linejoin="round"/>`
+    + `<ellipse cx="16" cy="11.6" rx="8" ry="6.6" ${fill('orange')}/><ellipse cx="16" cy="14.4" rx="3.6" ry="2.6" ${fill('cream')}/>`
+    + dot(12.6, 10.8, 1.3, 'ink') + dot(19.4, 10.8, 1.3, 'ink') + dot(16, 13.2, 0.9, 'berry') + dot(12.6, 26, 2, 'cream') + dot(19.4, 26, 2, 'cream'),
+  ),
   gang: svg(gang),
   berth: svg(
     `<path d="M2 16h25.5q2.8 0 2.2 2.6l-1.6 5.2q-.5 1.7-2.3 1.7H5.6q-1.7 0-2.2-1.6z" ${fill('navy')}/>`

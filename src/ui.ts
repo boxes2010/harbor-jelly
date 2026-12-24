@@ -12,8 +12,8 @@ import {
 import { GRADES, PAY, SKILL, TRADES, WAGE, pace, promotable, wage, type Post, type Trade, type Worker } from './sim/crew'
 import type { Events } from './sim/events'
 import {
-  CARGO, COMPANY_SHARE, CREW_POOL, ENGINES, FITS, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, STAMPS_PER_PERMIT, STREAK, TRAIN_TIME, UPGRADES,
-  WORKS,
+  CARGO, COMPANY_SHARE, CREW_POOL, ENGINES, FITS, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, SPEEDS, STAMPS_PER_PERMIT, STREAK, TOWN, TOWN_PAYS, TOWN_RANKS, TRAIN_TIME, UPGRADES,
+  WORKS, upgradeOf as upgrade,
   type CargoId, type ChainStage, type Contract, type Design, type Industry, type Offer, type Port, type Price, type UpgradeId,
   type Vessel, type Works,
 } from './sim/game'
@@ -22,12 +22,13 @@ import { ASKING, MAX_QUEUE, type Cause, type Target, type Terminal } from './sim
 import { chime, notify, purchase, signed } from './sound'
 import { C } from './style'
 
-type Tab = 'build' | 'crew' | 'ships' | 'port'
-const TABS: [Tab, string][] = [['build', 'Build'], ['crew', 'Crew'], ['ships', 'Ships'], ['port', 'Port']]
+type Tab = 'build' | 'town' | 'crew' | 'ships' | 'port'
+const TABS: [Tab, string][] = [['build', 'Build'], ['town', 'Town'], ['crew', 'Crew'], ['ships', 'Ships'], ['port', 'Port']]
 const ASK_SLOTS = ASKING.most
 const ASK_STANDS = ASKING.stands
 
 // Each link of the chain has its own colour, used on its section, its level pips and the advice tag.
+const TOWN_COLOR = 'berry'
 const STAGES: { id: ChainStage; color: keyof typeof C; ink: keyof typeof C }[] = [
   { id: 'Berth', color: 'signalBlue', ink: 'white' },
   { id: 'Cranes', color: 'signalRed', ink: 'white' },
@@ -65,7 +66,6 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 const el = <T extends HTMLElement = HTMLElement>(selector: string, root: ParentNode = document) =>
   root.querySelector<T>(selector)!
 const all = (selector: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(selector)]
-const upgrade = (id: UpgradeId) => UPGRADES.find((u) => u.id === id)!
 const same = (a: Offer | null, b: Offer | null) => a?.id === b?.id && a?.at === b?.at
 // A line's name short enough for a button.
 const short = (c: Contract) => c.line.split(' ').slice(0, 2).join(' ')
@@ -89,9 +89,11 @@ function offersFor(target: Target, port: Port): Offer[] {
     case 'tractors': return [{ id: 'carrier' }, { id: 'carrierSpeed' }]
     case 'gate': return [{ id: 'gate' }]
     case 'office': return []
+    case 'town': return TOWN.map(({ id }) => ({ id }))
   }
 }
 
+const townPays = (port: Port) => Math.round((port.appeal - 1) * 100)
 // What a thing is called, and one line on how it stands.
 function naming(target: Target, port: Port): [string, string] {
   const { levels } = port
@@ -109,6 +111,7 @@ function naming(target: Target, port: Port): [string, string] {
     case 'plot': return ['Yard block', 'Not opened yet']
     case 'tractors': return ['Yard tractors', plural(1 + levels.carrier, 'tractor')]
     case 'gate': return ['Gate', plural(1 + levels.gate, 'lane')]
+    case 'town': return [`${port.def.name} town`, `${TOWN_RANKS[port.townRank].name}. Ships pay ${townPays(port)}% more`]
     case 'office': return ['Terminal office', plural(port.crews, 'crew') + ' waiting']
   }
 }
@@ -170,6 +173,8 @@ export class UI {
   private takings: { at: number; sum: number }[] = []
   private run = 0
   private shown: number
+  // The speed the game is really running at.
+  private reached = 1
   private eventKey = ''
   private outcome = ''
   private toastUntil = 0
@@ -245,6 +250,11 @@ export class UI {
     setInterval(() => this.refresh(), 250)
   }
 
+  // The town is on show, and the camera should go there.
+  get visiting(): boolean {
+    return this.tab === 'town'
+  }
+
   get managing(): boolean {
     return this.tab !== null
   }
@@ -281,6 +291,11 @@ export class UI {
 
   // The player clicked this thing: show what can be done with it, and nothing else. Null closes that.
   pick(target: Target | null, x: number): void {
+    // The town has more on offer than a small tray holds, so it opens its own tab.
+    if (target?.kind === 'town') {
+      this.pick(null, 0)
+      return this.open('town')
+    }
     // The office has nothing to build: it is where the port's figures are kept.
     if (target?.kind === 'office') {
       this.pick(null, 0)
@@ -556,6 +571,7 @@ export class UI {
       <div class="ports">${this.game.ports.map((port, i) =>
         `<button class="port" data-do="port" data-arg="${i}"><i class="mark"></i>${port.def.name}</button>`).join('')}
         <button class="port more" data-do="port" data-arg="-1" title="More harbours">${PLUS}</button></div>
+      <button class="chip" id="speed" data-do="speed" data-arg="1" title="The game is running fast, for testing. This is the speed it really reaches. Press to go back to normal." hidden><b></b></button>
       <div class="chip" id="local" hidden><span class="cap"></span><span class="meter"><i></i></span><b></b></div>
       <div class="chip" id="view">
         <button class="zoom" data-do="zoom"></button>
@@ -587,6 +603,7 @@ export class UI {
       </div>
       <div id="tray">
         <section data-tab="build">${this.buildHtml()}</section>
+        <section data-tab="town">${this.townHtml()}</section>
         <section data-tab="crew">${this.crewHtml()}</section>
         <section data-tab="ships">${this.shipsHtml()}</section>
         <section data-tab="port">${this.portHtml()}</section>
@@ -596,10 +613,10 @@ export class UI {
   // One thing on offer. In the build tab the port picks the place; on a clicked thing the place is that thing.
   private cardHtml(offer: Offer): string {
     const u = upgrade(offer.id)
-    const stage = STAGES.find((s) => s.id === u.stage)!
+    const color = STAGES.find((s) => s.id === u.stage)?.color ?? TOWN_COLOR
     const place = offer.at === undefined ? '' : ` data-at="${offer.at}"`
     return `
-      <article class="card" data-up="${u.id}"${place} style="--stage: var(--c-${stage.color})">
+      <article class="card" data-up="${u.id}"${place} style="--stage: var(--c-${color})">
         <span class="pips"></span>
         <span class="icon">${ICONS[u.id]}</span>
         <span class="needs"></span>
@@ -629,6 +646,14 @@ export class UI {
         <span class="spine">Yards</span>${YARDS.map((works) => this.foundHtml(works)).join('')}
       </div>`)
     return groups.join('')
+  }
+
+  // Everything the town can be given, in one row.
+  private townHtml(): string {
+    return `
+      <div class="group" style="--stage: var(--c-${TOWN_COLOR}); flex: 1 0 auto">
+        <span class="spine">Town</span>${TOWN.map(({ id }) => this.cardHtml({ id })).join('')}
+      </div>`
   }
 
   // A yard that can be founded on the next stretch of quay: its picture, its name and its price.
@@ -984,15 +1009,6 @@ export class UI {
         <div class="tiles">${RECORD.map(([key, label]) =>
           `<div class="stat" data-stat="${key}"><b></b><span>${label}</span></div>`).join('')}</div>
       </div>
-      <div class="group"><span class="spine">Harbours</span>${this.game.ports.map((port, i) => `
-        <article class="card harbour" data-harbour="${i}" style="--stage: var(--c-navy)">
-          <span class="pips"></span>
-          <span class="icon">${portIcon(port.def)}</span>
-          <span class="needs"></span>
-          <b class="name">${port.def.name}</b>
-          <button class="btn buy" data-do="expand" data-arg="${i}"><span class="tag"></span></button>
-        </article>`).join('')}
-      </div>
       <div class="group"><span class="spine">Settings</span>
         <div class="settings">
           ${toggle('quiet', 'Quiet mode', 'Hold events until switched off')}
@@ -1003,6 +1019,19 @@ export class UI {
             <button class="btn" data-do="quit">Quit</button>
           </span>
         </div>
+      </div>
+      <div class="group"><span class="spine">Speed</span>
+        <div class="speeds" data-tip="<b>Speed</b><span>Runs the whole game faster, for testing. Events answer themselves if you are too slow. It goes back to normal when the game is closed.</span>">${SPEEDS.map((n) =>
+          `<button class="pick" data-do="speed" data-arg="${n}">${n}×</button>`).join('')}</div>
+      </div>
+      <div class="group"><span class="spine">Harbours</span>${this.game.ports.map((port, i) => `
+        <article class="card harbour" data-harbour="${i}" style="--stage: var(--c-navy)">
+          <span class="pips"></span>
+          <span class="icon">${portIcon(port.def)}</span>
+          <span class="needs"></span>
+          <b class="name">${port.def.name}</b>
+          <button class="btn buy" data-do="expand" data-arg="${i}"><span class="tag"></span></button>
+        </article>`).join('')}
       </div>`
   }
 
@@ -1141,6 +1170,11 @@ export class UI {
       case 'choice': this.events.choose(Number(arg)); break
       case 'quiet': game.quiet = !game.quiet; game.save(); break
       case 'god': game.god = !game.god; game.save(); break
+      case 'speed':
+        game.speed = Number(arg)
+        this.reached = game.speed
+        this.refresh()
+        break
       case 'sound':
         game.sound = !game.sound
         game.save()
@@ -1180,8 +1214,13 @@ export class UI {
       return
     }
     const price = game.price(port, offer.id)
+    const rank = port.townRank
     game.buy(port, offer.id, offer.at)
     this.paid(button, price, card)
+    if (port.townRank > rank) {
+      this.events.announce(`${port.def.name}'s town has grown: ${TOWN_RANKS[port.townRank].name}. The council sends a permit.`)
+      this.granted()
+    }
     // What was a site or a plot is now a berth or a block, with different things on offer.
     if (this.picked?.kind === 'site') this.pick({ kind: 'berth', berth: this.picked.berth }, this.pickedAt())
     else if (this.picked?.kind === 'plot') this.pick({ kind: 'block', block: this.picked.block }, this.pickedAt())
@@ -1232,6 +1271,7 @@ export class UI {
     this.tab = tab
     el('#dock').classList.toggle('open', tab !== null)
     document.body.classList.toggle('managing', tab !== null)
+    document.body.classList.toggle('visiting', tab === 'town')
     for (const button of all('.tab')) button.classList.toggle('on', button.dataset.arg === tab)
     if (tab) for (const section of all('#tray section')) section.classList.toggle('on', section.dataset.tab === tab)
     this.pinned = null
@@ -1251,6 +1291,11 @@ export class UI {
     this.says()
   }
 
+  // How far the game got in a frame while running fast, smoothed over about a second.
+  pace(played: number, elapsed: number): void {
+    this.reached += (played / elapsed - this.reached) * Math.min(1, elapsed)
+  }
+
   // Runs every drawn frame: the cash counter rolls towards the balance.
   frame(dt: number): void {
     const target = this.game.money - this.fx.inFlight
@@ -1262,7 +1307,7 @@ export class UI {
     const window = el('.map i')
     window.style.left = `${from * 100}%`
     window.style.width = `${(to - from) * 100}%`
-    const whole = this.game.wide || this.managing
+    const whole = !this.visiting && (this.game.wide || this.managing)
     const zoom = el('.zoom')
     this.put(zoom, whole ? ZOOM_IN : ZOOM_OUT)
     zoom.title = whole ? 'Close view' : 'Show the whole port'
@@ -1271,6 +1316,7 @@ export class UI {
   refresh(): void {
     this.hud()
     if (this.tab === 'build') this.updateBuild()
+    if (this.tab === 'town') for (const card of all('section[data-tab=town] .card')) this.updateCard(card)
     if (this.tab === 'crew') this.updateCrew()
     if (this.tab === 'ships') this.updateShips()
     if (this.tab === 'port') this.updatePort()
@@ -1358,6 +1404,8 @@ export class UI {
     this.put(el('#rate'), rate === null ? '' : `${rate < -0.5 ? '' : '+'}${dollars(rate)} a min`)
     el('#rate').classList.toggle('down', rate !== null && rate < -0.5)
 
+    el('#speed').hidden = game.speed === 1
+    this.put(el('#speed b'), `${Math.round(this.reached)}×`)
     this.put(el('#permits b'), game.god ? '∞' : String(game.permits))
     all('#permits .stamps i').forEach((stamp, i) => stamp.classList.toggle('on', i < port.stamps))
     this.put(el('#company b'), game.god ? '∞' : dollars(game.company))
@@ -1366,6 +1414,7 @@ export class UI {
     el('#crews .ring').style.cssText = `--v: ${full ? 100 : port.training * 100}%; --tone: var(--c-${full ? 'green' : 'amber'})`
 
     el('.tab[data-arg=build]').classList.toggle('ping', UPGRADES.some((u) => game.canBuy(port, u.id)))
+    el('.tab[data-arg=town]').classList.toggle('ping', TOWN.some((u) => game.canBuy(port, u.id)))
     el('.tab[data-arg=ships]').classList.toggle('ping',
       port.def.contracts.some((c) => port.canSign(c.id)) || terminal.requests.length > 0)
     el('.tab[data-arg=crew]').classList.toggle('ping',
@@ -1466,6 +1515,7 @@ export class UI {
     }
 
     el('.switch[data-do=quiet]').setAttribute('aria-checked', String(game.quiet))
+    for (const button of all('.speeds .pick')) button.setAttribute('aria-pressed', String(Number(button.dataset.arg) === game.speed))
     el('.switch[data-do=god]').setAttribute('aria-checked', String(game.god))
     el('.switch[data-do=sound]').setAttribute('aria-checked', String(game.sound))
     this.put(el('.btn[data-do=reset]'), performance.now() < this.resetArmed ? 'Erase everything?' : 'Start over')
@@ -1488,7 +1538,7 @@ export class UI {
       short.permits ? plural(short.permits, 'more permit') : '',
       short.crews ? `someone to work it: the next comes asking in ${clock((1 - port.training) * TRAIN_TIME)}` : '',
     ].filter(Boolean)
-    return `${name}<span>${u.desc}${wage}</span><em>${u.delta(port.levels[offer.id])}</em>`
+    return `${name}<span>${u.desc}${wage}</span><em>${u.delta(port.levels[offer.id])}${u.stage === 'Town' ? `, and ${u.effect(level).toLowerCase()}` : ''}</em>`
       + (missing.length ? `<strong>Need ${missing.join(' and ')}</strong>` : '')
   }
 
@@ -1507,8 +1557,12 @@ export class UI {
     let html: string
     if (this.tip) {
       html = this.tip
-    } else if (this.tab === 'build' && this.focus) {
+    } else if ((this.tab === 'build' || this.tab === 'town') && this.focus) {
       html = this.describe(this.focus)
+    } else if (this.tab === 'town') {
+      const next = TOWN_RANKS[port.townRank + 1]
+      html = `<b>${TOWN_RANKS[port.townRank].name}</b><span>Every step in the town makes ships pay ${TOWN_PAYS * 100}% more: ${townPays(port)}% so far.</span>`
+        + (next ? `<em>${plural(next.from - port.townSteps, 'more step')} to ${next.name}, and a permit</em>` : '')
     } else if (contract) {
       html = this.lineSays(contract)
     } else {
@@ -1525,7 +1579,8 @@ export class UI {
 
   private eventCard(): void {
     const card = el('#event')
-    const event = this.events.current
+    // Too quick to read, let alone answer.
+    const event = this.game.speed < 50 ? this.events.current : null
     card.hidden = !event
     if (!event) {
       this.eventKey = ''
@@ -1535,7 +1590,7 @@ export class UI {
       this.eventKey = event.title
       // With more than one port, say which one it is about.
       const where = this.game.owned.length > 1 ? `<small>${event.port.def.name}</small>` : ''
-      if (this.alerts) {
+      if (this.alerts && this.game.speed === 1) {
         if (this.game.sound) chime()
         notify(event.title, event.body)
       }

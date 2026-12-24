@@ -212,11 +212,13 @@ export class Vehicle {
     let free = wanted
     for (const other of this.traffic) {
       if (other === this || !other.group.visible) continue
-      const s = other.space
-      if (s.z0 >= z + WIDE || s.z1 <= z - WIDE) continue
-      const ahead = ((s.x0 + s.x1) / 2 - x) * direction
+      // The same ground as `space`, without making a rectangle of it: this is asked more often than anything else.
+      const s = other.sweep
+      const at = other.group.position
+      if (s ? s.z0 >= z + WIDE || s.z1 <= z - WIDE : at.z - WIDE >= z + WIDE || at.z + WIDE <= z - WIDE) continue
+      const ahead = ((s ? (s.x0 + s.x1) / 2 : at.x) - x) * direction
       if (ahead < 0 || (ahead === 0 && other.group.id < this.group.id)) continue
-      const left = ahead - (s.x1 - s.x0) / 2 - HALF - GAP
+      const left = ahead - (s ? (s.x1 - s.x0) / 2 : HALF) - HALF - GAP
       if (left < free) {
         free = left
         this.blocker = other

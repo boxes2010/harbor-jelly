@@ -163,7 +163,7 @@ const paints = new Map<string, THREE.MeshStandardMaterial>()
 
 // Bakes a finished model that has no moving parts into a handful of meshes: every plainly painted part becomes
 // one mesh coloured by its vertices, and the parts sharing any other material become one mesh each.
-// The detail then costs a few draw calls however many pieces went into it.
+// The detail then costs a few draw calls however many pieces went into it. Fused models can be fused again.
 export function fuse(source: THREE.Object3D): THREE.Group {
   source.updateMatrixWorld(true)
   const toLocal = source.matrixWorld.clone().invert()
@@ -176,7 +176,7 @@ export function fuse(source: THREE.Object3D): THREE.Group {
     const part = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
     part.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toLocal, mesh.matrixWorld))
     for (const name of Object.keys(part.attributes)) {
-      if (name !== 'position' && name !== 'normal') part.deleteAttribute(name)
+      if (name !== 'position' && name !== 'normal' && !(name === 'color' && material.vertexColors)) part.deleteAttribute(name)
     }
     let target: THREE.Material = material
     if (plain.has(material)) {
@@ -191,7 +191,7 @@ export function fuse(source: THREE.Object3D): THREE.Group {
     if (!lots.has(target)) lots.set(target, { parts: [], shadow: mesh.castShadow, creased: false })
     const lot = lots.get(target)!
     lot.parts.push(part)
-    lot.creased ||= mesh.geometry.type === 'ExtrudeGeometry'
+    lot.creased ||= mesh.geometry.type === 'ExtrudeGeometry' || mesh.geometry.userData.creased === true
   })
   const fused = new THREE.Group()
   for (const [material, lot] of lots) {

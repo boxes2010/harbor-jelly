@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   CARGO, CRANE_MOVE, CREW_POOL, ENGINES, FOUNDING_PERMITS, FREIGHT, Game, HOLDS, HULL_PAINTS, OVERSEAS, PORTS, RESALE, STAGE_PAY, STAMPS_PER_PERMIT,
-  COMPANY_SHARE, TRAIN_TIME, UPGRADES, WAGE, WORKS, passage, type Design, type Port,
+  COMPANY_SHARE, TOWN, TOWN_PAYS, TOWN_RANKS, TRAIN_TIME, UPGRADES, WAGE, WORKS, passage, type Design, type Port,
 } from '../src/sim/game'
 import { GRADES, PAY, SKILL, pace, wage } from '../src/sim/crew'
 import { reseed } from '../src/sim/random'
@@ -11,6 +11,7 @@ import { ROOM_TO_GROW } from '../src/sim/terminal'
 import { blockCenter } from '../src/sim/yard'
 import { maxOut, onTimeShare, sim } from './harness'
 import { Vehicle } from '../src/sim/vehicles'
+import { buildTown } from '../src/models/town'
 
 test('a new port serves its first line on time', () => {
   const { port, run } = sim()
@@ -341,7 +342,7 @@ test('a click finds the thing under the pointer', () => {
   expect(at(blockCenter(shut), -0.9)).toEqual({ kind: 'plot', block: shut })
   expect(at(3.5, -0.76)).toEqual({ kind: 'gate' })
   expect(at(3.4, -0.98)).toEqual({ kind: 'office' })
-  expect(at(6, -0.5)).toBeNull()
+  expect(at(6, -0.5)).toEqual({ kind: 'town' })
 })
 
 test('every machine needs a crew, and crews take time to train', () => {
@@ -1214,3 +1215,38 @@ test('following the advice grows a port from one feeder line to deep-sea ships',
   expect(lastHour.reduce((sum, r) => sum + r, 0) / lastHour.length).toBeGreaterThan(60)
   expect(game.money).toBeGreaterThan(0)
 })
+
+test('every step in the town makes ships pay the same share more, and a new name for it brings a permit', () => {
+  const { game, port, terminal, run } = sim()
+  const steps = TOWN.reduce((sum, { max }) => sum + max, 0)
+  expect(TOWN_RANKS[TOWN_RANKS.length - 1].from).toBe(steps)
+  const bare = port.reward(1000, 0.9).sum
+  port.money = 1e9
+  const permits = port.permits
+  // Cats wait for somewhere to live.
+  expect(game.canBuy(port, 'cats')).toBe(false)
+  for (const { id, max } of TOWN) for (let n = 0; n < max; n++) game.buy(port, id)
+  expect(port.townSteps).toBe(steps)
+  expect(port.permits).toBe(permits + TOWN_RANKS.length - 1)
+  expect(port.reward(1000, 0.9).sum).toBeCloseTo(bare * (1 + TOWN_PAYS * steps), -1)
+  const fees: number[] = []
+  terminal.onPay = (_at, amount) => fees.push(amount)
+  run(300)
+  expect(fees.length).toBeGreaterThan(0)
+  for (const fee of fees) expect(fee).toBeCloseTo(port.def.contracts[0].fee * port.appeal)
+  // It is this port's town and nobody else's, and it is there again after a save.
+  expect(game.ports[1].appeal).toBe(1)
+  const again = new Game()
+  again.ports[0].restore(JSON.parse(JSON.stringify(port)))
+  expect(again.ports[0].townSteps).toBe(steps)
+})
+
+test('every step in the town puts something new in the streets of every harbour', () => {
+  for (const look of new Set(PORTS.map((def) => def.look))) {
+    const town = buildTown(look)
+    for (const { id, max } of TOWN) for (let step = 1; step <= max; step++) {
+      const box = new THREE.Box3().setFromObject(town.part(id, step)!)
+      expect(box.isEmpty(), `${look} ${id} ${step}`).toBe(false)
+    }
+  }
+}, 60000)

@@ -8,7 +8,7 @@ import { BoxPool } from './boxes'
 import { Crane, type CraneTask } from './crane'
 import { pace, type Worker } from './crew'
 import { Dredger } from './dredger'
-import { CARGO, PACE, RETAINER_FLOOR, STAGE_PAY, UPGRADES, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type UpgradeId } from './game'
+import { CARGO, PACE, RETAINER_FLOOR, STAGE_PAY, TOWN, UPGRADES, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type TownId, type UpgradeId } from './game'
 import { Gantry, type Lift } from './gantry'
 import { blueprint, outline, pulse } from './ghost'
 import {
@@ -75,6 +75,7 @@ export type Target =
   | { kind: 'tractors' }
   | { kind: 'gate' }
   | { kind: 'office' }
+  | { kind: 'town' }
 
 // Drawn, and inside nothing hidden.
 function shown(object: THREE.Object3D | null): boolean {
@@ -150,6 +151,8 @@ export class Terminal {
   onPay: (at: THREE.Vector3, amount: number) => void = () => {}
   onDeparture: (at: THREE.Vector3, bonus: number, onTime: boolean, permit: boolean, note: string) => void = () => {}
   onBuilt: (at: THREE.Vector3) => void = () => {}
+  // The model of one step in the town, for its blueprint. The town is scenery, so the terminal has to ask for it.
+  townPart: (place: TownId, step: number) => THREE.Object3D | null = () => null
   onPayday: (at: THREE.Vector3, amount: number) => void = () => {}
   // One of the player's own ships has put to sea, and what the voyage costs.
   onVoyage: (at: THREE.Vector3, cost: number) => void = () => {}
@@ -211,6 +214,9 @@ export class Terminal {
   private markKey = ''
   private markRims: THREE.Mesh[] = []
   private pads = new THREE.Group()
+  // Set while many steps are run for one drawn frame: what only matters to the eye is left out.
+  hasty = false
+  private glance = 0
   private previewKey = ''
   private ghosts = new THREE.Group()
   private spot: THREE.Vector3 | null = null
@@ -635,6 +641,7 @@ export class Terminal {
     }
 
     const at = new THREE.Vector3()
+    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x > TERMINAL_X1 + 0.5 && at.x <= BLOCK.x1) return { kind: 'town' }
     if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x >= BLOCK.x0 && at.x <= TERMINAL_X1) {
       if (at.z < YARD.rowZ0 + 0.05) {
         const block = this.blockAt(at.x)
@@ -908,8 +915,10 @@ export class Terminal {
         group.position.x = BERTH_X[site]
         this.ghosts.add(blueprint(group, false))
       } else if (offer && key) this.drawPreview(offer)
-      if (offer && key && (offer.id === 'carrier' || offer.id === 'gate')) {
-        this.spot = new THREE.Box3().setFromObject(this.ghosts).getCenter(new THREE.Vector3())
+      if (offer && key && (offer.id === 'carrier' || offer.id === 'gate' || TOWN.some((u) => u.id === offer.id)) && this.ghosts.children.length) {
+        // Things standing well apart have nothing in the middle to point at.
+        const box = new THREE.Box3().setFromObject(this.ghosts)
+        if (box.max.x - box.min.x < 0.6) this.spot = box.getCenter(new THREE.Vector3())
       }
     }
     const markKey = this.marked ? [JSON.stringify(this.marked), built].join() : ''
@@ -1032,11 +1041,15 @@ export class Terminal {
       case 'yardCrane':
         for (const gantry of this.gantries.values()) mark(gantry.group)
         break
+      default: {
+        const part = this.townPart(id as TownId, this.port.levels[id] + 1)
+        if (part) ghost(part)
+      }
     }
   }
 
   private paid(task: CraneTask, crane: Crane): void {
-    const amount = task.ship.call!.fee
+    const amount = task.ship.call!.fee * this.port.appeal
     const own = this.game.fleet.find((vessel) => vessel.id === task.ship.call!.own)
     if (own) own.earned += amount
     this.game.earn(amount, this.port)
@@ -1074,7 +1087,12 @@ export class Terminal {
         this.onPay(new THREE.Vector3(BERTH_X[berth], QUAY_TOP + 0.3, -0.1), retainer)
       }
     }
-    this.configure()
+    // The roster and the machines are looked over less often, which costs a new machine a moment at most.
+    this.glance += dt
+    if (!this.hasty || this.glance > 0.24) {
+      this.glance = 0
+      this.configure()
+    }
     this.arrivals()
     this.traffic(dt)
     if (!this.held) this.dispatch(dt)
@@ -1084,7 +1102,7 @@ export class Terminal {
       crane.boomUp = stage === 'away' || stage === 'arrive' || stage === 'depart'
       crane.update(dt, this.cranes, i, this.held)
     })
-    this.puffClock += dt
+    if (!this.hasty) this.puffClock += dt
     if (this.puffClock > 0.22) {
       this.puffClock = 0
       for (const ship of this.ships) {
@@ -1105,9 +1123,9 @@ export class Terminal {
       arm.rotation.x += ((near ? -1.25 : 0) - arm.rotation.x) * Math.min(1, dt * 7)
     }
     this.labour(dt)
-    this.yard.sync()
+    if (!this.hasty) this.yard.sync()
     this.animate(dt)
-    this.showPreview()
+    if (!this.hasty) this.showPreview()
     this.experience(dt)
 
     // How busy the port is, for judging whether another line would fit, is a matter of its container berths.
@@ -1217,7 +1235,7 @@ export class Terminal {
           const stage = Math.min(3, Math.floor(ship.done * 4))
           if (work.built && stage > ship.stagesPaid) {
             ship.stagesPaid = stage
-            const sum = Math.round(ship.call!.fee * STAGE_PAY)
+            const sum = Math.round(ship.call!.fee * STAGE_PAY * port.appeal)
             if (sum) {
               this.game.earn(sum, port)
               this.onPay(ship.deck, sum)
@@ -1410,7 +1428,7 @@ export class Terminal {
     const onTime = used <= 1
     const reward = this.port.reward(call.bonus, used)
     // A ship that came for work pays for it as she leaves: the whole price, or what the stage payments left.
-    const fee = call.work ? Math.round(call.fee * (1 - ship.stagesPaid * STAGE_PAY)) : 0
+    const fee = call.work ? Math.round(call.fee * (1 - ship.stagesPaid * STAGE_PAY) * this.port.appeal) : 0
     if (fee) g.earn(fee, this.port)
     if (onTime) {
       g.earn(reward.sum, this.port)

@@ -3,7 +3,7 @@ import {
   BLOCK, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X1,
   ball, bar, bulb, chip, cone, cyl, fuse, glow, hull, mat, pane, prism, rand, rbox, slab,
 } from '../kit'
-import type { Look } from '../sim/game'
+import { TOWN, type Look, type TownId } from '../sim/game'
 import { C } from '../style'
 import {
   barge, bicycle, bigWheel, bundBlock, canalHouse, carpPole, cityHall, cubeHouses, customsHouse, decoBlock, derrick,
@@ -19,11 +19,84 @@ export interface Floater {
   span: number
 }
 
-export interface Town {
-  group: THREE.Group
+interface Spinner {
+  object: THREE.Object3D
+  speed: number
+}
+
+// One thing in the town, in the order they come. Its place is what the player pays for it under; with none, it
+// was always there.
+interface Lot {
+  place: TownId | null
+  still: THREE.Group
+  // Parts that move, which cannot go into one model with the rest.
+  loose: THREE.Object3D[]
   floaters: Floater[]
-  lamp: THREE.Object3D
-  spinners: { object: THREE.Object3D; speed: number }[]
+  spinners: Spinner[]
+}
+// Everything one step brings.
+interface Step extends Lot {
+  step: number
+}
+
+// How long something new takes to rise out of the ground.
+const RISE = 0.7
+
+// The town as far as it has come. Every step's model is made once; growing only joins up the ones there are.
+export class Town {
+  readonly group = new THREE.Group()
+  floaters: Floater[] = []
+  spinners: Spinner[] = []
+  private joined = new THREE.Group()
+  // What was just built, on its way up.
+  private rising: { object: THREE.Group; t: number } | null = null
+
+  constructor(private steps: Map<string, Step>, readonly lamp: THREE.Object3D) {}
+
+  // What one step brings, as a model of its own: for a blueprint. Null when there is no such step.
+  part(place: TownId, step: number): THREE.Group | null {
+    const one = this.steps.get(`${place}${step}`)
+    if (!one) return null
+    const group = new THREE.Group()
+    for (const object of [one.still, ...one.loose, ...one.floaters.map((floater) => floater.object)]) group.add(object.clone())
+    return group
+  }
+
+  // Brings the town in line with the steps taken. `news`, if given, is the one just bought, which rises into place.
+  // Returns the middle of it, or null when it is several things standing well apart.
+  grow(levels: Record<TownId, number>, news: TownId | null = null): THREE.Vector3 | null {
+    const here = [...this.steps.values()].filter(({ place, step }) => !step || step <= levels[place!])
+    const fresh = news ? this.steps.get(`${news}${levels[news]}`) : undefined
+    const still = new THREE.Group()
+    for (const one of here) if (one !== fresh) still.add(one.still)
+    for (const mesh of this.joined.children) (mesh as THREE.Mesh).geometry.dispose()
+    this.joined = fuse(still)
+    this.floaters = here.flatMap((one) => one.floaters)
+    this.spinners = here.flatMap((one) => one.spinners)
+    this.group.clear()
+    this.group.add(this.joined, this.lamp, ...this.floaters.map(({ object }) => object))
+    for (const object of here.filter((one) => one !== fresh).flatMap((one) => one.loose)) this.group.add(object)
+    this.rising = null
+    if (!fresh) return null
+    const object = new THREE.Group()
+    object.add(fresh.still, ...fresh.loose)
+    const middle = new THREE.Box3().setFromObject(object)
+    for (const floater of fresh.floaters) middle.expandByObject(floater.object)
+    this.rising = { object, t: 0 }
+    this.group.add(object)
+    this.update(0)
+    return middle.max.x - middle.min.x < 0.6 ? middle.getCenter(new THREE.Vector3()) : null
+  }
+
+  update(dt: number): void {
+    const { rising } = this
+    if (!rising || rising.t >= RISE) return
+    rising.t = Math.min(RISE, rising.t + dt)
+    const k = rising.t / RISE
+    const s = k < 1 ? Math.max(0.02, 1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) ** 2) : 1
+    rising.object.scale.y = s
+    rising.object.position.y = QUAY_TOP * (1 - s)
+  }
 }
 
 // What changes from one port's surroundings to the next. The terminal itself is the same everywhere.
@@ -74,16 +147,26 @@ const PEOPLE = [C.signalBlue, C.faluRed, C.ochre, C.teal, C.violet, C.cream, C.b
 // The town east of the terminal: a waterfront street of wharf houses round a market square, an upper
 // row on the terrace behind, a jetty of small boats and a lighthouse on the mole at the harbour mouth.
 // `variant` lays out another town of the same look, for harbours that share one.
+// Everything is laid out at once, so chance puts each thing in the same spot however far the town has come.
 export function buildTown(style: Look, variant = 0): Town {
   const look = LOOKS[style]
   const random = rand(SEEDS[style] + variant * 101)
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]
-  const g = new THREE.Group()
-  const floaters: Floater[] = []
-  const spinners: Town['spinners'] = []
   const famous = FAMOUS.includes(style)
-  // Parts that move, kept out of the one fused model.
-  const loose: THREE.Object3D[] = []
+  // `loose` parts move, and are kept out of the one fused model.
+  const lots: Lot[] = []
+  let g!: THREE.Group
+  let floaters!: Floater[]
+  let spinners!: Spinner[]
+  let loose!: THREE.Object3D[]
+  // What is built from here on is the next thing the player gets in this place, or with null was always there.
+  const lot = (place: TownId | null): void => {
+    const next: Lot = { place, still: new THREE.Group(), loose: [], floaters: [], spinners: [] }
+    lots.push(next)
+    g = next.still
+    ;({ loose, floaters, spinners } = next)
+  }
+  lot(null)
   const put = (model: THREE.Object3D, x: number, y: number, z: number, turn = 0): void => {
     model.position.set(x, y, z)
     model.rotation.y = turn
@@ -238,6 +321,15 @@ export function buildTown(style: Look, variant = 0): Town {
   const parasol = (x: number, y: number, z: number, color: string): void => {
     g.add(cyl(0.003, 0.003, 0.07, C.white, x, y + 0.035, z, 6), cone(0.04, 0.022, color, x, y + 0.078, z, 12), cyl(0.014, 0.014, 0.004, C.white, x, y + 0.03, z, 10))
   }
+  // A big wheel on the promenade. It turns.
+  const fair = (x: number): void => {
+    lot('landmarks')
+    const { stand, wheel, hub } = bigWheel(0.165)
+    put(stand, x, Y, -0.1)
+    wheel.position.set(x, Y + hub, -0.1)
+    spinners.push({ object: wheel, speed: 0.22 })
+    loose.push(wheel)
+  }
   const car = (x: number, z: number, color: string, turn = 0): void => {
     const b = new THREE.Group()
     b.add(rbox(0.075, 0.022, 0.04, color, 0, 0.02, 0, 0.008), rbox(0.04, 0.02, 0.036, C.glass, -0.004, 0.038, 0, 0.007), chip(0.036, 0.004, 0.038, color, -0.004, 0.049, 0))
@@ -281,18 +373,23 @@ export function buildTown(style: Look, variant = 0): Town {
       x = SQUARE.x1 + 0.34
       continue
     }
+    lot('homes')
     front(x + w / 2, w, 0.17 + random() * 0.13)
     x += w + (terraced ? 0.006 : 0.035 + random() * 0.03)
   }
 
+  lot(null)
   if (style === 'losangeles') {
     // The beach at the east end: a lifeguard tower, boards stood in the sand, parasols.
     g.add(slab(E - 0.95, E, Y, Y + 0.006, WALL_Z + 0.03, ROAD.z0 - 0.02, C.sand))
+    lot('landmarks')
     put(lifeguardTower(C.paleBlue), E - 0.62, Y, -0.6)
+    lot(null)
     ;[C.coral, C.signalYellow, C.teal, C.white].forEach((color, k) => put(surfboard(color), E - 0.4 + k * 0.035, Y, -0.6, 0.2 * k))
     for (let k = 0; k < 3; k++) parasol(E - 0.84 + k * 0.2, Y + 0.006, -0.5, [C.signalRed, C.teal, C.signalYellow][k])
   } else {
     // Boathouse at the east end, kept low so the windmill behind it shows.
+    lot('landmarks')
     const shed = new THREE.Group()
     const shedRoof = prism([[-0.15, 0], [0, 0.06], [0.15, 0]], 0.22, look.roofs[0], 0.008)
     shedRoof.position.y = 0.09
@@ -318,6 +415,7 @@ export function buildTown(style: Look, variant = 0): Town {
   const halls: Partial<Record<Look, () => THREE.Group>> = {
     shanghai: pearl, yokohama: jackTower, rotterdam: linerOffice, losangeles: cityHall,
   }
+  lot('landmarks')
   if (halls[style]) put(halls[style]!(), SQUARE.x1 + 0.16, Y, -0.59)
   else {
     // Town hall on the east side of the square, with its clock tower.
@@ -340,18 +438,14 @@ export function buildTown(style: Look, variant = 0): Town {
     g.add(hall)
   }
 
-  // The square: a fountain, market stalls under striped awnings, and stairs up to the church.
+  // The square: stairs up to the terrace, then market stalls under striped awnings, a fountain and bunting.
   const cx = (SQUARE.x0 + SQUARE.x1) / 2
-  g.add(
-    cyl(0.07, 0.076, 0.022, C.stone, cx - 0.05, Y + 0.012, -0.54, 20),
-    cyl(0.058, 0.058, 0.006, C.paleBlue, cx - 0.05, Y + 0.024, -0.54, 20),
-    cyl(0.01, 0.014, 0.06, C.stone, cx - 0.05, Y + 0.045, -0.54, 10),
-    ball(0.016, C.copper, cx - 0.05, Y + 0.082, -0.54),
-  )
+  lot(null)
   for (let i = 0; i < 5; i++) {
     g.add(chip(0.22, 0.014, 0.034, i % 2 ? C.cream : C.stone, cx + 0.04, Y + 0.008 + i * 0.016, WALL_Z + 0.12 - i * 0.022))
   }
-  for (const [x, z, a, b] of [[SQUARE.x0 + 0.1, -0.47, C.signalRed, C.white], [SQUARE.x0 + 0.27, -0.46, C.signalBlue, C.white], [SQUARE.x1 - 0.12, -0.47, C.amber, C.cream]] as const) {
+  const stall = (x: number, z: number, a: string, b: string): void => {
+    lot('market')
     g.add(chip(0.09, 0.006, 0.05, C.timber, x, Y + 0.03, z))
     for (const dx of [-0.04, 0.04]) g.add(chip(0.005, 0.07, 0.005, C.timber, x + dx, Y + 0.035, z - 0.02), chip(0.005, 0.05, 0.005, C.timber, x + dx, Y + 0.025, z + 0.022))
     for (let s = 0; s < 5; s++) {
@@ -360,11 +454,34 @@ export function buildTown(style: Look, variant = 0): Town {
       g.add(stripe)
     }
     for (let k = 0; k < 3; k++) g.add(ball(0.008, pick([C.orange, C.signalRed, C.leaf, C.signalYellow]), x - 0.025 + k * 0.025, Y + 0.038, z))
+    person(x + 0.06, Y + 0.003, z - 0.03)
   }
-  for (const [x, z] of [[cx - 0.2, -0.5], [cx + 0.12, -0.5], [cx + 0.02, -0.62], [cx - 0.16, -0.6], [cx + 0.2, -0.56]]) person(x, Y + 0.003, z)
+  stall(SQUARE.x0 + 0.1, -0.47, C.signalRed, C.white)
+  lot('market')
+  g.add(
+    cyl(0.07, 0.076, 0.022, C.stone, cx - 0.05, Y + 0.012, -0.54, 20),
+    cyl(0.058, 0.058, 0.006, C.paleBlue, cx - 0.05, Y + 0.024, -0.54, 20),
+    cyl(0.01, 0.014, 0.06, C.stone, cx - 0.05, Y + 0.045, -0.54, 10),
+    ball(0.016, C.copper, cx - 0.05, Y + 0.082, -0.54),
+  )
+  person(cx + 0.06, Y + 0.003, -0.55)
+  stall(SQUARE.x0 + 0.27, -0.46, C.signalBlue, C.white)
+  stall(SQUARE.x1 - 0.12, -0.47, C.amber, C.cream)
+  // Bunting from pole to pole over the whole square.
+  lot('market')
+  for (const x of [SQUARE.x0 + 0.02, SQUARE.x1 - 0.02]) g.add(cyl(0.005, 0.006, 0.24, C.white, x, Y + 0.12, -0.43, 8), ball(0.01, C.signalRed, x, Y + 0.245, -0.43))
+  const flags = 13
+  for (let k = 0; k < flags; k++) {
+    const t = (k + 0.5) / flags
+    const flag = prism([[-0.016, 0], [0.016, 0], [0, -0.036]], 0.004, [C.signalRed, C.signalYellow, C.signalBlue, C.white][k % 4], 0.001)
+    flag.position.set(SQUARE.x0 + 0.02 + t * (SQUARE.x1 - SQUARE.x0 - 0.04), Y + 0.236 - Math.sin(t * Math.PI) * 0.035, -0.43)
+    g.add(flag)
+  }
+  for (const [x, z] of [[cx - 0.2, -0.5], [cx + 0.2, -0.56]]) person(x, Y + 0.003, z)
 
   if (!famous) {
     // Upper row on the terrace, with the church above the stairs.
+    lot('landmarks')
     const church = new THREE.Group()
     const nave = prism([[-0.1, 0], [0, 0.085], [0.1, 0]], 0.3, C.slate, 0.008)
     nave.rotation.y = Math.PI / 2
@@ -391,11 +508,13 @@ export function buildTown(style: Look, variant = 0): Town {
       const w = 0.16 + random() * 0.07
       const kind = random()
       if (kind < 0.16) {
+        lot('gardens')
         tree(x + 0.05, TERRACE, -0.98 + (random() - 0.5) * 0.1, 0.05 + random() * 0.02)
         x += 0.14
         continue
       }
       const h = 0.11 + random() * 0.05
+      lot('homes')
       if (look.flat) villa(x + w / 2, -1.0, TERRACE, w, h, 0.17)
       else if (kind < 0.62) cottage(x + w / 2, -1.0, TERRACE, w + 0.04, h)
       else wharf(x + w / 2, -1.0, TERRACE, w, h + 0.02, 0.16)
@@ -404,6 +523,7 @@ export function buildTown(style: Look, variant = 0): Town {
     // Along the terrace edge: a hedge, trees and a few gardens.
     for (let x = W + 0.62; x < E - 0.15; x += 0.3 + random() * 0.25) {
       if (x > cx - 0.14 && x < cx + 0.22) continue
+      lot('gardens')
       if (random() < 0.55) tree(x, TERRACE, -0.8 + (random() - 0.5) * 0.04, 0.035 + random() * 0.015)
       else {
         g.add(rbox(0.16, 0.026, 0.03, C.moss, x, TERRACE + 0.013, -0.775, 0.01))
@@ -412,6 +532,7 @@ export function buildTown(style: Look, variant = 0): Town {
     }
 
     // Windmill on the terrace at the east end. Its sails turn.
+    lot('landmarks')
     const millX = E - 0.42
     const tower = cyl(0.04, 0.06, 0.2, look.flat ? C.white : C.cream, millX, TERRACE + 0.1, -0.84, 16)
     const hat = cone(0.05, 0.06, look.roofs[0], millX, TERRACE + 0.23, -0.84, 16)
@@ -428,10 +549,22 @@ export function buildTown(style: Look, variant = 0): Town {
     rotor.position.set(millX, TERRACE + 0.2, -0.78)
     spinners.push({ object: rotor, speed: -0.5 })
     loose.push(rotor)
+
+    // A bandstand by the water next to the port, and a big wheel on the promenade.
+    lot('landmarks')
+    const stand = new THREE.Group()
+    stand.add(cyl(0.1, 0.106, 0.03, C.cream, 0, 0.015, 0, 8), cone(0.125, 0.075, look.roofs[0], 0, 0.185, 0, 8), ball(0.012, C.ochre, 0, 0.228, 0))
+    for (let k = 0; k < 8; k++) {
+      const turn = ((k + 0.5) / 8) * Math.PI * 2
+      stand.add(cyl(0.005, 0.005, 0.125, C.white, Math.cos(turn) * 0.088, 0.09, Math.sin(turn) * 0.088, 6))
+    }
+    put(stand, W + 0.3, Y, -0.1)
+    fair(cx + 1.12)
   }
 
   // The skylines of the famous harbours, west to east along the terrace.
   const windmill = (x: number, h: number, speed: number): void => {
+    lot('landmarks')
     const { body, sails, hub } = towerMill(h)
     put(body, x, TERRACE, -0.88)
     sails.position.set(x, TERRACE + hub[0], -0.88 + hub[1])
@@ -441,110 +574,207 @@ export function buildTown(style: Look, variant = 0): Town {
   if (style === 'shanghai') {
     // Pudong: the three tall towers and glass between, with the Customs House above the stairs. The old town
     // keeps the east end.
+    lot('landmarks')
     put(skyscraper(2, 0.3), W + 0.74, TERRACE, -1.0)
+    lot('landmarks')
     put(skyscraper(4, 0.2), W + 0.93, TERRACE, -0.93)
+    lot('landmarks')
     put(skyscraper(1, 0.36), W + 1.12, TERRACE, -1.03)
+    lot('landmarks')
     put(skyscraper(0, 0.4), W + 1.36, TERRACE, -1.0)
+    lot('landmarks')
     const customs = customsHouse()
     customs.scale.setScalar(0.62)
     put(customs, cx + 0.03, TERRACE, -0.97)
+    lot('landmarks')
     put(pailou(), cx + 0.04, TERRACE, -0.775)
+    lot('landmarks')
     put(skyscraper(5, 0.24), cx + 0.44, TERRACE, -1.03)
+    lot('landmarks')
     put(skyscraper(3, 0.3), cx + 0.64, TERRACE, -0.98)
+    lot('landmarks')
     put(skyscraper(6, 0.19), cx + 0.84, TERRACE, -1.04)
+    lot('landmarks')
     put(shrine(C.ochre, C.timberDark), E - 0.98, TERRACE, -0.98)
+    lot('landmarks')
     put(pagoda(4, C.cream, C.timberDark), E - 0.5, TERRACE, -0.92)
-    for (const x of [W + 0.62, W + 1.0, cx + 0.3, cx + 1.02, E - 1.25, E - 0.74, E - 0.2]) tree(x, TERRACE, -0.8 + (random() - 0.5) * 0.04, 0.04 + random() * 0.012)
+    for (const x of [W + 0.62, W + 1.0, cx + 0.3, cx + 1.02, E - 1.25, E - 0.74, E - 0.2]) {
+      lot('gardens')
+      tree(x, TERRACE, -0.8 + (random() - 0.5) * 0.04, 0.04 + random() * 0.012)
+    }
+    // Lane houses at the feet of the towers.
+    for (const x of [W + 0.76, W + 1.18, W + 1.33, cx + 0.46, cx + 0.62, cx + 0.8]) {
+      lot('homes')
+      cottage(x, -0.82, TERRACE, 0.12, 0.07, 0.1)
+    }
+    lot('lamps')
     for (const [y, z] of [[0.2, -0.5], [0.17, -0.42]]) g.add(lanterns([SQUARE.x0 + 0.02, Y + y, z], [SQUARE.x1 - 0.02, Y + y, z], 12))
   }
   if (style === 'yokohama') {
     // The new waterfront to the west, the shrine behind its gate above the stairs, old streets and the big wheel.
+    lot('landmarks')
     put(landmarkTower(0.38), W + 0.78, TERRACE, -1.0)
+    lot('landmarks')
     put(waveTowers(), W + 1.1, TERRACE, -1.03)
+    lot('landmarks')
     put(sailHotel(0.3), W + 1.4, TERRACE, -0.92)
+    lot('landmarks')
     put(shrine(), cx - 0.02, TERRACE, -1.0)
+    lot('landmarks')
     put(torii(0.17), cx + 0.04, TERRACE, -0.775)
     for (const side of [-0.13, 0.21]) put(stoneLantern(), cx + side, TERRACE, -0.78)
+    lot('landmarks')
     put(pagoda(4, C.signalRed, C.slate), cx + 0.38, TERRACE, -0.98)
     for (let x = cx + 0.62; x < E - 0.85;) {
       const w = 0.17 + random() * 0.06
+      lot('homes')
       put(machiya(w, 0.1 + random() * 0.04, random() < 0.2), x + w / 2, TERRACE, -1.0)
       x += w + 0.05
     }
+    lot('landmarks')
     const { stand, wheel, hub } = bigWheel(0.165)
     put(stand, E - 0.42, TERRACE, -0.88)
     wheel.position.set(E - 0.42, TERRACE + hub, -0.88)
     spinners.push({ object: wheel, speed: 0.22 })
     loose.push(wheel)
     for (const x of [W + 0.6, W + 0.96, W + 1.24, cx - 0.3, cx + 0.56, cx + 0.9, cx + 1.24, E - 0.86]) {
+      lot('gardens')
       put(sakura(0.045 + random() * 0.012, random), x, TERRACE, -0.79 + (random() - 0.5) * 0.03)
     }
+    lot('gardens')
     put(carpPole(), cx + 0.24, Y, -0.62)
   }
   if (style === 'rotterdam') {
     // Along the dike: the cube houses, the mast, the great church, a row of gables, and two mills among the bulb fields.
+    lot('landmarks')
     put(cubeHouses(3), W + 0.84, TERRACE, -0.95)
+    lot('landmarks')
     put(euromast(0.4), W + 1.24, TERRACE, -1.02)
+    lot('landmarks')
     put(greatChurch(), cx - 0.02, TERRACE, -0.98)
     for (let x = cx + 0.4; x < E - 1.35;) {
       const w = 0.12 + random() * 0.03
+      lot('homes')
       put(canalHouse(w, 0.13 + random() * 0.05, pick(look.houses), Math.floor(random() * 3)), x + w / 2, TERRACE, -1.02)
       x += w + 0.006
     }
     windmill(E - 0.98, 0.25, -0.5)
     windmill(E - 0.42, 0.28, -0.42)
     for (const x of [W + 0.6, E - 0.7]) {
+      lot('landmarks')
       const { mast, rotor, hub } = turbine(0.24)
       put(mast, x, TERRACE, -1.13)
       rotor.position.set(x, TERRACE + hub, -1.094)
       spinners.push({ object: rotor, speed: 1.3 })
       loose.push(rotor)
     }
-    for (const [from, to] of [[W + 0.62, cx - 0.2], [cx + 0.28, E - 1.24]]) put(tulips(to - from, 0.08), (from + to) / 2, TERRACE, -0.775)
+    for (const [from, to] of [[W + 0.62, W + 1.0], [W + 1.04, cx - 0.2], [cx + 0.28, cx + 0.7], [cx + 0.74, E - 1.24]]) {
+      lot('gardens')
+      put(tulips(to - from, 0.08), (from + to) / 2, TERRACE, -0.775)
+    }
   }
   if (style === 'losangeles') {
     // The hills behind the town with the sign on them, the observatory above the stairs, and the round tower.
+    lot(null)
     for (const [x, w, h, tone] of [[E - 1.1, 0.8, 0.2, C.stone], [E - 0.35, 0.5, 0.15, C.moss], [W + 0.9, 0.5, 0.1, C.cobble]] as const) {
       const hill = ball(1, tone, x, TERRACE - 0.02, -1.1)
       hill.scale.set(w, h, 0.3)
       g.add(hill)
     }
+    lot('landmarks')
     put(hillSign('HOLLYWOOD', 0.011), E - 1.1, TERRACE + 0.115, -0.9)
+    lot('landmarks')
     put(observatory(), cx - 0.02, TERRACE, -0.98)
+    lot('landmarks')
     put(recordTower(0.28), W + 1.3, TERRACE, -0.98)
+    lot('homes')
     villa(W + 0.84, -0.98, TERRACE, 0.2, 0.12, 0.17)
+    lot('homes')
     villa(cx + 0.46, -0.94, TERRACE, 0.18, 0.11, 0.17)
+    for (const x of [W + 0.74, cx + 0.6, cx + 0.88]) {
+      lot('homes')
+      villa(x, -0.82, TERRACE, 0.13, 0.09, 0.1)
+    }
+    lot('landmarks')
     put(derrick(0.26), E - 0.36, TERRACE, -0.86)
+    fair(cx + 1.12)
     for (const x of [W + 0.62, W + 1.08, cx - 0.32, cx + 0.3, cx + 0.72, E - 1.0, E - 0.66, E - 0.14]) {
+      lot('gardens')
       put(fanPalm(0.2 + random() * 0.08, random), x, TERRACE, -0.79 + (random() - 0.5) * 0.04)
     }
   }
 
-  // Promenade: lamps, benches, trees, a café under parasols, people out walking, cars parked by the kerb.
-  for (let x = W + 0.75; x < E - 0.5; x += 0.72) lampPost(x, -0.175)
+  // Along the street: lamps on both sides, benches, trees, cafés under parasols, people out walking, cars by the kerb.
+  for (let x = W + 0.75; x < E - 0.5; x += 0.72) {
+    lot('lamps')
+    lampPost(x, -0.175)
+    lampPost(x + 0.36, -0.436)
+  }
+  lot('lamps')
+  for (let k = 0; k < 9; k++) {
+    const x = W + 0.7 + k * 0.4
+    g.add(cyl(0.004, 0.005, 0.05, C.iron, x, Y + 0.025, -0.022, 6), bulb(0.009, C.lampWarm, x, Y + 0.055, -0.022))
+  }
   for (let x = W + 1.1; x < E - 0.6; x += 0.9 + random() * 0.3) {
+    lot('promenade')
     g.add(chip(0.06, 0.006, 0.02, C.timber, x, Y + 0.02, -0.05), chip(0.06, 0.02, 0.005, C.timber, x, Y + 0.03, -0.062))
     for (const dx of [-0.024, 0.024]) g.add(chip(0.006, 0.02, 0.018, C.iron, x + dx, Y + 0.01, -0.05))
+    for (let k = 0; k < 2; k++) person(x + 0.08 + random() * 0.14, Y + 0.003, -0.03 - random() * 0.13)
+    lot('gardens')
     tree(x + 0.3, Y, -0.1, 0.04)
   }
-  for (let k = 0; k < 3; k++) {
-    const x = W + 0.95 + k * 0.11
-    parasol(x, Y + 0.003, -0.455, k % 2 ? C.cream : C.signalRed)
+  for (let i = 0; i < 3; i++) {
+    lot('promenade')
+    for (let k = 0; k < 3; k++) person(W + 0.7 + random() * (E - W - 1.3), Y + 0.003, -0.03 - random() * 0.13)
   }
-  for (let k = 0; k < 3; k++) parasol(SQUARE.x1 + 0.5 + k * 0.11, Y + 0.003, -0.455, k % 2 ? C.amber : C.teal)
-  for (let i = 0; i < 9; i++) person(W + 0.7 + random() * (E - W - 1.3), Y + 0.003, -0.03 - random() * 0.13)
+  const cafe = (x: number, color: string): void => {
+    lot('cafes')
+    parasol(x, Y + 0.003, -0.455, color)
+    person(x + 0.035, Y + 0.003, -0.44)
+  }
+  for (let k = 0; k < 3; k++) cafe(W + 0.95 + k * 0.11, k % 2 ? C.cream : C.signalRed)
+  for (let k = 0; k < 3; k++) cafe(SQUARE.x1 + 0.5 + k * 0.11, k % 2 ? C.amber : C.teal)
+  lot(null)
   for (let x = W + 1.5; x < E - 0.4; x += 0.5 + random() * 0.5) {
     if (x > SQUARE.x0 - 0.1 && x < SQUARE.x1 + 0.1) continue
     car(x, -0.445, pick([C.teal, C.cream, C.berry, C.amber, C.paleBlue, C.faluRed]))
   }
 
-  if (style === 'shanghai') for (let x = W + 0.75; x < E - 1.25; x += 0.72) g.add(lanterns([x, Y + 0.15, -0.175], [x + 0.72, Y + 0.15, -0.175], 9))
-  if (style === 'yokohama') for (let x = W + 1.3; x < E - 0.6; x += 1.1) put(stoneLantern(), x, Y, -0.21)
+  if (style === 'shanghai') {
+    for (let x = W + 0.75; x < E - 1.25; x += 0.72) {
+      lot('lamps')
+      g.add(lanterns([x, Y + 0.15, -0.175], [x + 0.72, Y + 0.15, -0.175], 9))
+    }
+  }
+  if (style === 'yokohama') {
+    for (let x = W + 1.3; x < E - 0.6; x += 1.1) {
+      lot('lamps')
+      put(stoneLantern(), x, Y, -0.21)
+    }
+  }
   if (style === 'rotterdam') {
     for (let x = W + 0.9; x < E - 0.6; x += 0.19 + random() * 0.5) {
+      lot('promenade')
       put(bicycle(pick([C.signalRed, C.tealDeep, C.ochre, C.iron, C.signalBlue])), x, Y + 0.003, -0.2, (random() - 0.5) * 0.5)
     }
   }
+
+  // The cats, each in a spot of its own.
+  const cats: [x: number, y: number, z: number, turn: number, coat: string, marks: string, asleep: boolean][] = [
+    [cx + 0.42, Y + 0.018, -0.03, 0.3, C.orange, C.cream, false],
+    [W + 0.93, Y + 0.018, -0.028, -0.2, C.rubber, C.white, true],
+    [cx + 0.27, TERRACE + 0.014, -0.7, 0.2, C.white, C.orange, false],
+    [cx - 0.52, 0.077, 0.4, 0.5, C.steel, C.white, false],
+    [W + 0.62, TERRACE + 0.014, -0.7, -0.3, C.ochre, C.timberDark, true],
+    [E - 1.0, Y + 0.018, -0.03, -0.5, C.cream, C.timberDark, false],
+    [W + 0.12, Y, -0.7, 0.4, C.timberDark, C.ochre, false],
+    [E - 0.72, TERRACE + 0.014, -0.7, 0.1, C.slate, C.white, true],
+  ]
+  for (const [x, y, z, turn, coat, marks, asleep] of cats) {
+    lot('cats')
+    put(cat(coat, marks, asleep), x, y, z, turn)
+  }
+  lot(null)
 
   // The jetty: planks on piles, with the town's boats alongside.
   const jetty = cx - 0.55
@@ -560,6 +790,8 @@ export function buildTown(style: Look, variant = 0): Town {
     inner.rotation.y = turn
     const object = new THREE.Group()
     object.add(fuse(inner))
+    lot('jetty')
+    object.position.set(x, 0, z)
     floaters.push({ object, x, z, span: 0.08 })
   }
   const fishing = (color: string) => (b: THREE.Group): void => {
@@ -606,6 +838,7 @@ export function buildTown(style: Look, variant = 0): Town {
   }
 
   // The mole at the harbour mouth, and the lighthouse on it.
+  lot(null)
   const rock = new THREE.DodecahedronGeometry(1, 1)
   const moleX = E - 0.42
   for (let i = 0; i < 26; i++) {
@@ -637,7 +870,44 @@ export function buildTown(style: Look, variant = 0): Town {
   lamp.add(bulb(0.016, C.lampWhite, 0.036, 0, 0, 3))
   lamp.position.set(moleX, 0.54, 0.2)
 
-  const group = fuse(g)
-  group.add(...loose, lamp, ...floaters.map((f) => f.object))
-  return { group, floaters, lamp, spinners }
+  // Shares the things in each place out evenly over its steps. A few stand there from the first day.
+  const steps = new Map<string, Step>()
+  for (const place of [null, ...TOWN.map(({ id }) => id)]) {
+    const here = lots.filter((one) => one.place === place)
+    const given = place === 'homes' ? 2 : place === 'landmarks' && famous ? 1 : 0
+    const most = TOWN.find(({ id }) => id === place)?.max ?? 0
+    const sorted = here.map((one, i) => ({
+      one, step: i < given || !most ? 0 : 1 + Math.floor(((i - given) * most) / Math.max(most, here.length - given)),
+    }))
+    for (let step = 0; step <= most; step++) {
+      const mine = sorted.filter((item) => item.step === step).map((item) => item.one)
+      const still = new THREE.Group()
+      for (const one of mine) still.add(one.still)
+      steps.set(`${place}${step}`, {
+        place, step, still: fuse(still), loose: mine.flatMap((one) => one.loose),
+        floaters: mine.flatMap((one) => one.floaters), spinners: mine.flatMap((one) => one.spinners),
+      })
+    }
+  }
+  return new Town(steps, lamp)
+}
+
+// A cat, sitting up or curled asleep. Bigger beside the people than a real one, or nobody would ever see it.
+function cat(coat: string, marks: string, asleep: boolean): THREE.Group {
+  const g = new THREE.Group()
+  const body = ball(0.026, coat, 0, asleep ? 0.018 : 0.03, 0)
+  body.scale.set(asleep ? 1.45 : 0.85, asleep ? 0.72 : 1.2, asleep ? 1 : 0.95)
+  const [hx, hy, hz] = asleep ? [0.026, 0.026, 0.014] : [0, 0.07, 0.008]
+  const head = ball(0.021, coat, hx, hy, hz)
+  head.scale.set(1.12, 0.95, 1)
+  g.add(body, head, ball(0.01, marks, hx, hy - 0.006, hz + 0.015))
+  for (const side of [-1, 1]) {
+    g.add(cone(0.009, 0.018, coat, hx + side * 0.013, hy + 0.022, hz, 8))
+    if (!asleep) g.add(ball(0.0032, C.ink, side * 0.009, hy + 0.004, hz + 0.02), ball(0.008, marks, side * 0.011, 0.007, 0.02))
+  }
+  const curve: [number, number, number][] = asleep
+    ? [[-0.034, 0.012, 0.006], [-0.022, 0.01, 0.026], [0.004, 0.009, 0.031]]
+    : [[0.014, 0.01, -0.016], [0.036, 0.014, -0.008], [0.044, 0.04, -0.006]]
+  for (let i = 0; i < 2; i++) g.add(bar(curve[i], curve[i + 1], 0.006, coat, 8), ball(0.006, i ? marks : coat, ...curve[i + 1]))
+  return g
 }

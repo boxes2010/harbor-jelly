@@ -5,7 +5,7 @@ import {
 } from './kit'
 import { QUAY_CRANE, YARD_CRANE } from './models/cranes'
 import { brickWarehouse, marineTower, sakura, stoneLantern } from './models/landmarks'
-import { buildTown, type Floater } from './models/town'
+import { buildTown, type Floater, type Town } from './models/town'
 import { PORTS, type Look, type PortDef } from './sim/game'
 import { APRON_Z, BAY_Z, BERTH_X, BOLLARDS, GROUND_Y, LANE_EAST, LANE_WEST, TUG_QUAY } from './sim/layout'
 import { AISLES, BLOCK_PITCH, YARD, YARD_SIZE } from './sim/yard'
@@ -15,10 +15,9 @@ export type { Floater }
 
 export interface Harbor {
   group: THREE.Group
+  town: Town
+  // The channel's buoys. The town's boats are the town's.
   floaters: Floater[]
-  lamp: THREE.Object3D
-  // Things that turn on their own axis, in radians a second.
-  spinners: { object: THREE.Object3D; speed: number }[]
 }
 
 const LENGTH = BLOCK.x1 - BLOCK.x0
@@ -357,7 +356,7 @@ export function buildHarbor(def: PortDef): Harbor {
 
   const town = buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def))
   group.add(town.group)
-  const floaters = [...town.floaters]
+  const floaters: Floater[] = []
   const buoys: [THREE.Group, number][] = [
     [buoy(C.buoyGreen, true), -12.2], [buoy(C.signalYellow, false), -8.4], [buoy(C.signalYellow, false), -4.6],
     [buoy(C.buoyGreen, true), 2.4], [buoy(C.signalYellow, false), 5.2],
@@ -368,5 +367,5 @@ export function buildHarbor(def: PortDef): Harbor {
     object.scale.setScalar(0.8)
     floaters.push({ object, x, z: 1.075, span: 0.04 })
   }
-  return { group, floaters, lamp: town.lamp, spinners: town.spinners }
+  return { group, floaters, town }
 }

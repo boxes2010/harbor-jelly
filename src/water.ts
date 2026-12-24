@@ -105,7 +105,11 @@ export class Water {
     return x > BLOCK.x0 && x < BLOCK.x1 && z > QUAY_Z && z < BLOCK.z1
   }
 
+  // While the game runs fast, many ships' worth of wakes would land between two frames: they are left out.
+  calm = false
+
   disturb(x: number, z: number, amount: number, radius = 0.15): void {
+    if (this.calm) return
     const ci = (x - BLOCK.x0) / this.dx
     const cj = (z - QUAY_Z) / this.dz
     const ri = Math.ceil(radius / this.dx) * 2

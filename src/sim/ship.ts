@@ -478,6 +478,8 @@ export class Ship {
     this.last.set(x, 0, z)
     this.group.updateMatrixWorld(true)
 
+    // The mooring lines are only there to be looked at, and nobody can while the game runs fast.
+    if (this.water.calm) return
     const fast = this.stage === 'work' && !this.call?.work?.built
     const end = this.spec.length / 2
     this.lines.forEach((line, bow) => {
