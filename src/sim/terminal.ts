@@ -1190,7 +1190,7 @@ export class Terminal {
         // A booked ship that finds no room offshore goes away again, and that is noticed.
         if (def.booked) {
           port.score(false)
-          g.stamp(false)
+          port.stamp(false)
           port.stats.diverted++
         }
         continue
@@ -1272,7 +1272,7 @@ export class Terminal {
       this.nextCall.set(id, g.time + port.every(contract) * (0.8 + random() * 0.4))
       if (this.queue.length >= MAX_QUEUE) {
         port.score(false)
-        g.stamp(false)
+        port.stamp(false)
         port.stats.diverted++
         continue
       }
@@ -1447,7 +1447,7 @@ export class Terminal {
     }
     this.port.score(onTime)
     if (fee && !onTime) this.onPay(ship.deck, fee)
-    this.onDeparture(ship.deck, (onTime ? reward.sum : -fine) + fee, onTime, g.stamp(onTime), reward.note)
+    this.onDeparture(ship.deck, (onTime ? reward.sum : -fine) + fee, onTime, this.port.stamp(onTime), reward.note)
     ship.castOff()
   }
 

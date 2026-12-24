@@ -93,8 +93,8 @@ export class Events {
           run: () => {
             port.holdUntil = port.stormUntil = g.time + 20
             if (random() < 0.35) {
-              const repair = Math.max(200, Math.round(g.money * 0.12))
-              g.money -= repair
+              const repair = Math.max(200, Math.round(port.money * 0.12))
+              port.money -= repair
               this.outcome = `A gust caught a boom. Repairs cost $${repair.toLocaleString()}.`
             } else {
               this.outcome = 'The storm passed without damage.'
@@ -166,7 +166,7 @@ export class Events {
 
   private hearing({ port }: Site): PortEvent {
     const g = this.game
-    const gift = Math.max(600, Math.round(g.money * 0.15))
+    const gift = Math.max(600, Math.round(port.money * 0.15))
     return {
       port,
       title: 'Council hearing on the port',
@@ -178,8 +178,8 @@ export class Events {
           label: `Fund the park for $${gift.toLocaleString()}`,
           hint: 'One permit, straight away.',
           run: () => {
-            g.money -= gift
-            g.permits++
+            port.money -= gift
+            port.permits++
             this.outcome = 'The park is funded. The council has issued a permit.'
           },
         },
@@ -190,7 +190,7 @@ export class Events {
 
   private customs({ port }: Site): PortEvent {
     const g = this.game
-    const fee = Math.max(150, Math.round(g.money * 0.08))
+    const fee = Math.max(150, Math.round(port.money * 0.08))
     return {
       port,
       title: 'Customs crackdown',
@@ -202,7 +202,7 @@ export class Events {
           label: `Pay $${fee.toLocaleString()}`,
           hint: 'The gate keeps its normal pace.',
           run: () => {
-            g.money -= fee
+            port.money -= fee
             this.outcome = 'Extra inspectors are on site. The gate is unaffected.'
           },
         },

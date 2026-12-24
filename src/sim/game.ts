@@ -17,7 +17,20 @@ export const CREW_POOL = 3
 export const TRAIN_TIME = 240
 export { WAGE }
 
-// What a purchase takes: cash, council permits for anything that changes the port's footprint,
+// The company's cut of everything a port takes in. It goes into a purse of its own, which founds new ports.
+export const COMPANY_SHARE = 0.05
+// What a new port opens with, before its size is counted.
+const START_CASH = 600
+// What the company pays for its next port of the smallest size, by how many it has already. A built-out port
+// brings the company about $135,000 over a working day and the night after it. The first few come easily; from
+// then on the price keeps step with the ports paying for it, so that the wait never shrinks to nothing.
+const FOUNDING = [250_000, 2_000_000, 6_500_000, 13_000_000, 19_500_000]
+const FOUNDING_STEP = 4_500_000
+// Permits that come with a founded port, enough for its second berth. Without them a harbour with a hard rule of
+// its own (Shanghai and its typhoons) can sit at one berth, too late with its ships to earn the permits for another.
+export const FOUNDING_PERMITS = 2
+
+// What a purchase takes: the port's own cash, council permits for anything that changes the port's footprint,
 // and someone to work it for anything that needs a hand: an applicant, or a hand with no machine.
 export interface Price {
   cash: number
@@ -45,6 +58,11 @@ export interface Upgrade {
   permits?: (level: number) => number
   crew?: boolean
 }
+
+// The share of its full price that each of an upgrade's first levels goes for, so that a new port has something
+// to buy every minute or so. Berths and dredging, which wait on permits, and gangs are never cut.
+const OPENING = [0.25, 0.4, 0.55, 0.7, 0.85]
+const FULL_PRICE: UpgradeId[] = ['berth', 'dredge', 'gang']
 
 const SIZES = ['Feeder', 'Panamax', 'Neo-Panamax']
 export const CRANES_PER_BERTH = 3
@@ -315,17 +333,31 @@ export interface PortDef {
   // Where it lies on the globe, as longitude and latitude: sets how long a ship is at sea between two ports.
   sea: [number, number]
   blurb: string
-  price: number
-  permits: number
+  // A second-tier harbour, where a new player can start.
+  start?: boolean
   look: Look
   rules?: Rules
   // Smallest line first: a new port opens with only that one signed.
   contracts: Contract[]
 }
 
+// The timetable of the smallest ports. Every one of them grows at the same pace; the lines are their own.
+const SMALL: Omit<Contract, 'line' | 'route' | 'ships'>[] = [
+  { id: 'feeder', every: 210, unload: 8, load: 8, fee: 20, bonus: 150, window: 300, minReliability: 0, ship: 'feeder', hull: C.navy },
+  { id: 'intra', every: 300, unload: 14, load: 10, fee: 22, bonus: 400, window: 420, minReliability: 60, ship: 'feeder', hull: C.maroon },
+  { id: 'coast', every: 270, unload: 20, load: 16, fee: 23, bonus: 520, window: 400, minReliability: 66, ship: 'feeder', hull: C.iron },
+  { id: 'ocean', every: 420, unload: 32, load: 24, fee: 26, bonus: 1200, window: 480, minReliability: 72, ship: 'panamax', hull: C.tealDeep },
+  { id: 'long', every: 460, unload: 40, load: 32, fee: 28, bonus: 1700, window: 520, minReliability: 78, ship: 'panamax', hull: C.navy },
+  { id: 'world', every: 600, unload: 72, load: 56, fee: 30, bonus: 3600, window: 720, minReliability: 82, ship: 'neo', hull: C.iron },
+  { id: 'fresh', every: 260, unload: 12, load: 10, fee: 30, bonus: 620, window: 290, minReliability: 68, ship: 'feeder', hull: C.tealDeep, cargo: 'food' },
+  { id: 'heavy', every: 540, unload: 22, load: 12, fee: 44, bonus: 1900, window: 540, minReliability: 76, ship: 'panamax', hull: C.maroon, cargo: 'machines' },
+]
+const smallLines = (lines: [line: string, route: string, ships: string[]][]): Contract[] =>
+  SMALL.map((terms, i) => ({ ...terms, line: lines[i][0], route: lines[i][1], ships: lines[i][2] }))
+
 export const PORTS: PortDef[] = [
   {
-    sea: [5, 60], id: 'sound', name: 'Jelly Sound', blurb: 'A small northern harbour.', price: 0, permits: 0, look: 'nordic',
+    sea: [5, 60], id: 'sound', name: 'Jelly Sound', blurb: 'A small northern harbour.', start: true, look: 'nordic',
     contracts: [
       { id: 'feeder', line: 'Baltic Feeder', route: 'Coastal loop', every: 210, unload: 8, load: 8, fee: 20, bonus: 150, window: 300, minReliability: 0, ship: 'feeder', hull: C.navy, ships: ['NORDHAVN', 'MOLLY B'] },
       { id: 'intra', line: 'Kittiwake Lines', route: 'Regional', every: 300, unload: 14, load: 10, fee: 22, bonus: 400, window: 420, minReliability: 60, ship: 'feeder', hull: C.maroon, ships: ['KITTIWAKE', 'FULMAR'] },
@@ -338,8 +370,8 @@ export const PORTS: PortDef[] = [
     ],
   },
   {
-    sea: [-6, 36], id: 'amber', name: 'Amber Bay', price: 30000, permits: 5, look: 'sunbelt',
-    blurb: 'A second terminal on a busier coast, where every line pays more.',
+    sea: [-6, 36], id: 'amber', name: 'Amber Bay', start: true, look: 'sunbelt',
+    blurb: 'A busier coast, where every line pays more and everything costs more.',
     contracts: [
       { id: 'coastal', line: 'Pelican Coastal', route: 'Bay shuttle', every: 210, unload: 8, load: 8, fee: 28, bonus: 220, window: 300, minReliability: 0, ship: 'feeder', hull: C.tealDeep, ships: ['PELICAN', 'SANDPIPER'] },
       { id: 'sunbelt', line: 'Mesa Lines', route: 'Gulf run', every: 290, unload: 16, load: 12, fee: 30, bonus: 520, window: 420, minReliability: 60, ship: 'feeder', hull: C.iron, ships: ['MESA', 'SAGUARO'] },
@@ -352,7 +384,7 @@ export const PORTS: PortDef[] = [
     ],
   },
   {
-    sea: [4, 52], id: 'rotterdam', name: 'Rotterdam', where: 'Netherlands', price: 90000, permits: 6, look: 'rotterdam',
+    sea: [4, 52], id: 'rotterdam', name: 'Rotterdam', where: 'Netherlands', look: 'rotterdam',
     blurb: 'Europe\'s front door, at the mouth of the Maas.',
     rules: {
       name: 'North Sea tide',
@@ -371,7 +403,7 @@ export const PORTS: PortDef[] = [
     ],
   },
   {
-    sea: [140, 35], id: 'yokohama', name: 'Yokohama', where: 'Japan', price: 180000, permits: 8, look: 'yokohama',
+    sea: [140, 35], id: 'yokohama', name: 'Yokohama', where: 'Japan', look: 'yokohama',
     blurb: 'Tokyo Bay, under Mount Fuji: a port hemmed in by its own city.',
     rules: {
       name: 'No room, no excuses',
@@ -390,7 +422,7 @@ export const PORTS: PortDef[] = [
     ],
   },
   {
-    sea: [-118, 34], id: 'losangeles', name: 'Los Angeles', where: 'United States', price: 320000, permits: 10, look: 'losangeles',
+    sea: [-118, 34], id: 'losangeles', name: 'Los Angeles', where: 'United States', look: 'losangeles',
     blurb: 'San Pedro Bay, where the Pacific trade meets the American road.',
     rules: {
       name: 'The long road inland',
@@ -409,7 +441,7 @@ export const PORTS: PortDef[] = [
     ],
   },
   {
-    sea: [122, 31], id: 'shanghai', name: 'Shanghai', where: 'China', price: 600000, permits: 12, look: 'shanghai',
+    sea: [122, 31], id: 'shanghai', name: 'Shanghai', where: 'China', look: 'shanghai',
     blurb: 'Yangshan: the busiest container port in the world, built on islands in deep water.',
     rules: {
       name: 'Typhoon season',
@@ -426,6 +458,46 @@ export const PORTS: PortDef[] = [
       { id: 'zhoushan', line: 'Zhoushan Fresh', route: 'Seafood', every: 240, unload: 16, load: 12, fee: 84, bonus: 1900, window: 300, minReliability: 68, ship: 'feeder', hull: C.tealDeep, ships: ['ZHOUSHAN', 'HAI XIAN'], cargo: 'food' },
       { id: 'baoshan', line: 'Baoshan Heavy', route: 'Steel and plant', every: 500, unload: 28, load: 18, fee: 118, bonus: 5600, window: 600, minReliability: 76, ship: 'panamax', hull: C.iron, ships: ['BAOSHAN', 'GANG TIE'], cargo: 'machines' },
     ],
+  },
+  {
+    sea: [-70, 44], id: 'portland', name: 'Portland', where: 'Maine', start: true, look: 'nordic',
+    blurb: 'Lobster boats and lighthouses in the American Northeast, a day up the coast from the giants.',
+    contracts: smallLines([
+      ['Casco Feeder', 'Coastal loop', ['CASCO', 'DOWNEASTER']], ['Penobscot Lines', 'Gulf of Maine', ['PENOBSCOT', 'KATAHDIN']],
+      ['Fundy Line', 'Maritimes run', ['FUNDY', 'BLUENOSE']], ['Pine Tree Maritime', 'North Atlantic', ['PINE TREE', 'CHICKADEE']],
+      ['Puffin Atlantic', 'Transatlantic', ['PUFFIN', 'EGG ROCK']], ['Dirigo World', 'Round the world', ['DIRIGO', 'ACADIA']],
+      ['Lobster Pot Reefer', 'Lobster and berries', ['LOBSTER POT', 'BLUEBERRY']], ['Allagash Heavy Lift', 'Turbines and timber', ['ALLAGASH', 'LOGGERHEAD']],
+    ]),
+  },
+  {
+    sea: [-89, 30], id: 'gulfport', name: 'Gulfport', where: 'Mississippi', start: true, look: 'sunbelt',
+    blurb: 'White sand and banana boats on the American Gulf Coast.',
+    contracts: smallLines([
+      ['Magnolia Feeder', 'Coastal loop', ['MAGNOLIA', 'BILOXI BELLE']], ['Ship Island Lines', 'Gulf run', ['SHIP ISLAND', 'PASCAGOULA']],
+      ['Yucatan Line', 'Mexico run', ['YUCATAN', 'COZUMEL']], ['Pelican State', 'Caribbean loop', ['BROWN PELICAN', 'BAYOU']],
+      ['Gulf Stream Atlantic', 'Transatlantic', ['GULF STREAM', 'SARGASSO']], ['Delta World', 'Round the world', ['DELTA QUEEN', 'BIG RIVER']],
+      ['Banana Boat Reefer', 'Fruit run', ['BANANA BOAT', 'PLANTAIN']], ['Stennis Heavy Lift', 'Rockets and plant', ['STENNIS', 'BOOSTER']],
+    ]),
+  },
+  {
+    sea: [5, 60], id: 'bergen', name: 'Bergen', where: 'Norway', start: true, look: 'nordic',
+    blurb: 'Seven mountains, a fish market and a great deal of rain.',
+    contracts: smallLines([
+      ['Bryggen Feeder', 'Fjord loop', ['BRYGGEN', 'ASKOY']], ['Hanseatic Coast', 'Regional', ['KONTOR', 'STOCKFISH']],
+      ['Vestland Line', 'North Sea', ['VESTLAND', 'SOGNEFJORD']], ['Seven Mountains', 'Iceland run', ['ULRIKEN', 'FLOYEN']],
+      ['Viking Atlantic', 'Transatlantic', ['LEIF', 'FREYDIS']], ['Northern Light', 'Asia–Europe', ['NORTHERN LIGHT', 'POLAR NIGHT']],
+      ['Fisketorget Fresh', 'Salmon run', ['SALMON', 'SKREI']], ['Hardanger Heavy', 'Offshore plant', ['HARDANGER', 'TROLL']],
+    ]),
+  },
+  {
+    sea: [-4, 37], id: 'malaga', name: 'Málaga', where: 'Spain', start: true, look: 'sunbelt',
+    blurb: 'Oranges, olive oil and three hundred days of sun on the Mediterranean.',
+    contracts: smallLines([
+      ['Costa Feeder', 'Coastal loop', ['COSTA', 'NERJA']], ['Alboran Lines', 'Morocco run', ['ALBORAN', 'TANGIER']],
+      ['Balear Line', 'Island run', ['MALLORCA', 'MENORCA']], ['Mare Nostrum', 'Mediterranean', ['MARE NOSTRUM', 'SIROCCO']],
+      ['Biznaga Atlantic', 'Transatlantic', ['BIZNAGA', 'JAZMIN']], ['Gibralfaro World', 'Asia–Europe', ['GIBRALFARO', 'ALCAZABA']],
+      ['Naranja Reefer', 'Citrus and olives', ['NARANJA', 'ACEITUNA']], ['Andaluz Heavy Lift', 'Wind and plant', ['ANDALUZ', 'TORO']],
+    ]),
   },
 ]
 
@@ -506,6 +578,10 @@ export const PACE = [{ within: 0.5, pays: 2, name: 'Express' }, { within: 0.75, 
 export const STREAK = { step: 0.05, most: 10 }
 
 interface PortSave {
+  money: number
+  permits: number
+  stamps: number
+  rate: number
   keels: Port['keels']
   streak: number
   yards: Industry[]
@@ -541,9 +617,17 @@ export class Port {
     yardBlock: 0, stackHeight: 0, yardCrane: 0, gate: 0,
   }
   contracts: string[]
-  stats = { boxes: 0, ships: 0, onTime: 0, late: 0, trucks: 0, diverted: 0, earned: 0, wages: 0, best: 0, jobs: 0 }
+  stats = { boxes: 0, ships: 0, onTime: 0, late: 0, trucks: 0, diverted: 0, earned: 0, share: 0, wages: 0, best: 0, jobs: 0 }
   yardImports = 14
   yardExports = 12
+  // The port's own cash. Everything built here is paid for out of what is earned here.
+  money: number
+  // Permits from the local council, and stamps towards the next one.
+  permits = 0
+  stamps = 0
+  // Recent income after wages, in dollars a second. Also used to pay for time away.
+  rate = 0
+  private earnedMark: number | null = null
   // What each stretch of quay is given over to, and the gangs at each yard that is not a container berth.
   yards: Industry[] = BERTH_X.map(() => 'boxes')
   gangs: number[] = BERTH_X.map(() => 0)
@@ -579,11 +663,43 @@ export class Port {
   gateSlowUntil = 0
 
   constructor(readonly def: PortDef) {
+    this.money = Math.round(START_CASH * this.size)
     this.contracts = [def.contracts[0].id]
     this.levels.dredge = def.rules?.depth ?? 0
     // Each port draws its people from numbers of its own.
     this.serial = PORTS.indexOf(def) * 100000 + 1
     this.applicants.push(applicant(this.serial++))
+  }
+
+  // How big a trade the harbour has, against the smallest: what its lines pay and what building costs both
+  // follow it, so a port is as easy to bring on whichever one it is and however many came before.
+  get size(): number {
+    return this.def.contracts[0].fee / PORTS[0].contracts[0].fee
+  }
+
+  // What the port has kept: its takings less the company's cut and the wages.
+  get net(): number {
+    return this.stats.earned - this.stats.share - this.stats.wages
+  }
+
+  // The council marks each departure: a stamp for a ship on time, stamps taken back for one late or
+  // turned away. Returns true when the stamps have just made a permit.
+  stamp(onTime: boolean): boolean {
+    if (!onTime) {
+      this.stamps = Math.max(0, this.stamps - STAMPS_LOST)
+      return false
+    }
+    if (++this.stamps < STAMPS_PER_PERMIT) return false
+    this.stamps = 0
+    this.permits++
+    return true
+  }
+
+  // Keeps a running average of what the port clears a second, before the company's cut.
+  gauge(seconds: number): void {
+    const earned = this.stats.earned - this.stats.wages
+    if (this.earnedMark !== null) this.rate = this.rate * 0.97 + ((earned - this.earnedMark) / seconds) * 0.03
+    this.earnedMark = earned
   }
 
   // People who could take a new machine: applicants, and hands with nothing to work.
@@ -975,9 +1091,11 @@ export class Port {
   toJSON(): PortSave {
     const { owned, reliability, levels, contracts, stats, yardImports, yardExports, training, cranes, blocks, streak } = this
     const { homes, first, last, workers, applicants, serial, sailings, yards, gangs, products, keels } = this
+    const { money, permits, stamps, rate } = this
     return {
       owned, reliability, levels, contracts, stats, yardImports, yardExports, training, cranes, blocks, streak,
       homes, first, last, workers, applicants, serial, sailings, yards, gangs, products, keels,
+      money, permits, stamps, rate,
     }
   }
 
@@ -986,7 +1104,7 @@ export class Port {
     Object.assign(this.stats, data.stats)
     const kept = [
       'owned', 'reliability', 'yardImports', 'yardExports', 'training', 'streak', 'homes', 'first', 'last',
-      'workers', 'applicants', 'sailings', 'products', 'keels',
+      'workers', 'applicants', 'sailings', 'products', 'keels', 'money', 'permits', 'stamps', 'rate',
     ] as const
     if (data.yards) this.yards = BERTH_X.map((_, berth) => data.yards![berth] ?? 'boxes')
     if (data.gangs) this.gangs = BERTH_X.map((_, berth) => data.gangs![berth] ?? 0)
@@ -1009,10 +1127,10 @@ export class Port {
 }
 
 export class Game {
-  money = 600
-  permits = 0
-  // Stamps towards the next permit.
-  stamps = 0
+  // The company's own money: a cut of every port's takings. It founds new ports and buys nothing else.
+  company = 0
+  // Whether the player has picked the harbour they start from.
+  begun = false
   // How far pay deals have pushed wages above the starting rate.
   wageLevel = 1
   quiet = false
@@ -1022,8 +1140,6 @@ export class Game {
   // God mode: everything is free. Nothing is short and nothing is spent, so the real balances are
   // untouched when it is switched off. What has to be built first still has to be.
   god = false
-  // Recent income after wages, in dollars a second. Also used to pay for time away.
-  rate = 0
   awayNote = ''
   time = 0
   persist = true
@@ -1035,7 +1151,6 @@ export class Game {
   // The port on screen.
   active = 0
   private clock = 0
-  private earnedMark: number | null = null
 
   constructor() {
     this.ports[0].owned = true
@@ -1043,6 +1158,34 @@ export class Game {
 
   get port(): Port {
     return this.ports[this.active]
+  }
+
+  // The cash and permits of the port on screen.
+  get money(): number {
+    return this.port.money
+  }
+
+  set money(sum: number) {
+    this.port.money = sum
+  }
+
+  get permits(): number {
+    return this.port.permits
+  }
+
+  set permits(count: number) {
+    this.port.permits = count
+  }
+
+  // Starts the company at one of the second-tier harbours, with nothing carried over from any other.
+  begin(port: Port): boolean {
+    if (this.begun || !port.def.start) return false
+    this.ports = this.ports.map((other) => (other === port || !other.owned ? other : new Port(other.def)))
+    port.owned = true
+    this.active = this.ports.indexOf(port)
+    this.begun = true
+    this.save()
+    return true
   }
 
   get owned(): Port[] {
@@ -1065,8 +1208,10 @@ export class Game {
   price(port: Port, id: UpgradeId): Price {
     const upgrade = UPGRADES.find((u) => u.id === id)!
     const level = port.levels[id]
+    const opening = FULL_PRICE.includes(id) ? 1 : OPENING[level] ?? 1
     return {
-      cash: Math.round(upgrade.cost(level) / 10) * 10,
+      // Gangs work the yards, whose customers pay the same in every harbour.
+      cash: Math.round((upgrade.cost(level) * opening * (id === 'gang' ? 1 : port.size)) / 10) * 10,
       permits: upgrade.permits?.(level) ?? 0,
       crews: upgrade.crew ? 1 : 0,
     }
@@ -1076,8 +1221,8 @@ export class Game {
   lacks(price: Price, port: Port): Price {
     if (this.god) return { cash: 0, permits: 0, crews: 0 }
     return {
-      cash: Math.max(0, price.cash - this.money),
-      permits: Math.max(0, price.permits - this.permits),
+      cash: Math.max(0, price.cash - port.money),
+      permits: Math.max(0, price.permits - port.permits),
       crews: Math.max(0, price.crews - port.crews),
     }
   }
@@ -1086,8 +1231,8 @@ export class Game {
     if (this.god) return true
     const short = this.lacks(price, port)
     if (short.cash || short.permits || short.crews) return false
-    this.money -= price.cash
-    this.permits -= price.permits
+    port.money -= price.cash
+    port.permits -= price.permits
     return true
   }
 
@@ -1113,29 +1258,24 @@ export class Game {
     this.save()
   }
 
-  portPrice(port: Port): Price {
-    return { cash: port.def.price, permits: port.def.permits, crews: 0 }
+  // What the company pays to found a port: more for a bigger harbour, and more the more ports it has.
+  portPrice(port: Port): number {
+    const count = this.owned.length
+    return Math.round(((FOUNDING[count - 1] ?? FOUNDING_STEP * count) * port.size) / 10_000) * 10_000
   }
 
-  // Buys a port that is on sale: the first, unless one is named. Returns it, or null if it cannot be paid for.
+  canExpand(port: Port): boolean {
+    return !port.owned && (this.god || this.company >= this.portPrice(port))
+  }
+
+  // Founds a port that is on sale: the first, unless one is named. Returns it, or null if the company is short.
   expand(port: Port | null = this.forSale): Port | null {
-    if (!port || port.owned || !this.pay(this.portPrice(port), port)) return null
+    if (!port || !this.canExpand(port)) return null
+    if (!this.god) this.company -= this.portPrice(port)
     port.owned = true
+    port.permits += FOUNDING_PERMITS
     this.save()
     return port
-  }
-
-  // The council marks each departure: a stamp for a ship on time, stamps taken back for one late or
-  // turned away. Returns true when the stamps have just made a permit.
-  stamp(onTime: boolean): boolean {
-    if (!onTime) {
-      this.stamps = Math.max(0, this.stamps - STAMPS_LOST)
-      return false
-    }
-    if (++this.stamps < STAMPS_PER_PERMIT) return false
-    this.stamps = 0
-    this.permits++
-    return true
   }
 
   // Wages a minute for everyone on a port's payroll.
@@ -1180,7 +1320,7 @@ export class Game {
   }
 
   convertPrice(port: Port, berth: number, industry: Industry): Price {
-    const share = industry === 'boxes' ? 1 : WORKS[industry].price
+    const share = industry === 'boxes' ? port.size : WORKS[industry].price
     return { cash: Math.round((this.berthPrice(berth - 1) * share * CONVERT) / 10) * 10, permits: 0, crews: 0 }
   }
 
@@ -1299,7 +1439,7 @@ export class Game {
     if (!vessel || vessel.calling) return null
     const sum = Math.round((this.shipPrice(vessel).cash * RESALE) / 10) * 10
     this.fleet = this.fleet.filter((v) => v !== vessel)
-    this.money += sum
+    this.portOf(vessel.home).money += sum
     this.save()
     return sum
   }
@@ -1320,14 +1460,18 @@ export class Game {
   // Payday: a minute's wages leave the purse. Returns the amount.
   payWages(port: Port): number {
     const amount = this.payroll(port)
-    this.money -= amount
+    port.money -= amount
     port.stats.wages += amount
     return amount
   }
 
+  // Money taken in at a port. The company has its cut of it; a cost (a fine, a voyage) falls on the port alone.
   earn(amount: number, port: Port): void {
-    this.money += amount
+    const share = Math.max(0, amount) * COMPANY_SHARE
+    this.company += share
+    port.money += amount - share
     port.stats.earned += amount
+    port.stats.share += share
   }
 
   // Keeps a line's ships for one berth, or with null lets them take any.
@@ -1373,32 +1517,34 @@ export class Game {
     this.time += dt
     this.clock += dt
     if (this.clock < SAVE_EVERY) return false
-    // What the ports clear after wages.
-    const earned = this.ports.reduce((sum, port) => sum + port.stats.earned - port.stats.wages, 0)
-    if (this.earnedMark !== null) this.rate = this.rate * 0.97 + ((earned - this.earnedMark) / this.clock) * 0.03
-    this.earnedMark = earned
+    for (const port of this.owned) port.gauge(this.clock)
     this.clock = 0
     return true
   }
 
   save(): void {
     if (!this.persist) return
-    const { money, permits, stamps, wageLevel, quiet, sound, wide, god, rate, active, hulls, launched, time } = this
+    const { company, begun, wageLevel, quiet, sound, wide, god, active, hulls, launched, time } = this
     const ports = Object.fromEntries(this.ports.map((port) => [port.def.id, port]))
     // The clock starts again with each session, so a ship's arrival is kept as the time she still has to run.
     const fleet = this.fleet.map((vessel) => ({ ...vessel, due: Math.max(0, vessel.due - time) }))
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      money, permits, stamps, wageLevel, quiet, sound, wide, god, rate, active, ports, fleet, hulls, launched, savedAt: Date.now(),
+      company, begun, wageLevel, quiet, sound, wide, god, active, ports, fleet, hulls, launched, savedAt: Date.now(),
     }))
   }
 
-  // The ports keep trading while the game is closed: half their recent pace, for up to eight hours.
+  // The ports keep trading while the game is closed, each for itself: half their recent pace, for up to eight hours.
   private absence(savedAt: number | undefined): void {
-    if (!savedAt || this.rate <= 0) return
+    if (!savedAt) return
     const away = Math.min((Date.now() - savedAt) / 1000, AWAY_CAP)
     if (away < 120) return
-    const sum = Math.round(this.rate * away * AWAY_SHARE)
-    this.earn(sum, this.ports[0])
+    let sum = 0
+    for (const port of this.owned) {
+      const cleared = Math.max(0, Math.round(port.rate * away * AWAY_SHARE))
+      this.earn(cleared, port)
+      sum += cleared
+    }
+    if (!sum) return
     const span = away >= 3600 ? `${Math.round(away / 360) / 10} h` : `${Math.round(away / 60)} min`
     this.awayNote = `While you were away for ${span} your ports earned $${sum.toLocaleString()}.`
   }
@@ -1410,7 +1556,7 @@ export class Game {
       const old = localStorage.getItem(OLD_SAVE_KEY)
       if (raw || old) {
         const data = JSON.parse((raw ?? old)!)
-        for (const key of ['money', 'permits', 'stamps', 'wageLevel', 'quiet', 'sound', 'wide', 'god', 'rate', 'hulls', 'launched'] as const) {
+        for (const key of ['company', 'wageLevel', 'quiet', 'sound', 'wide', 'god', 'hulls', 'launched'] as const) {
           if (data[key] !== undefined) (game[key] as unknown) = data[key]
         }
         // A ship that was in port when the game was closed comes in again with what she had aboard.
@@ -1420,8 +1566,14 @@ export class Game {
         // A save from before there were several ports holds the first port's state at the top level.
         if (raw) for (const port of game.ports) port.restore(data.ports?.[port.def.id] ?? {})
         else game.ports[0].restore(data)
-        game.ports[0].owned = true
-        game.active = game.ports[data.active]?.owned ? data.active : 0
+        if (!game.owned.length) game.ports[0].owned = true
+        game.active = game.ports[data.active]?.owned ? data.active : game.ports.indexOf(game.owned[0])
+        // A save from before the player could choose where to start began long ago.
+        game.begun = data.begun ?? true
+        // The ports once shared one purse and one council: what was in them goes to the port on screen.
+        for (const key of ['money', 'permits', 'stamps', 'rate'] as const) {
+          if (data[key] !== undefined) game.port[key] = data[key]
+        }
         game.absence(data.savedAt)
       }
     } catch {

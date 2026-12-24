@@ -73,9 +73,10 @@ const PEOPLE = [C.signalBlue, C.faluRed, C.ochre, C.teal, C.violet, C.cream, C.b
 
 // The town east of the terminal: a waterfront street of wharf houses round a market square, an upper
 // row on the terrace behind, a jetty of small boats and a lighthouse on the mole at the harbour mouth.
-export function buildTown(style: Look): Town {
+// `variant` lays out another town of the same look, for harbours that share one.
+export function buildTown(style: Look, variant = 0): Town {
   const look = LOOKS[style]
-  const random = rand(SEEDS[style])
+  const random = rand(SEEDS[style] + variant * 101)
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]
   const g = new THREE.Group()
   const floaters: Floater[] = []

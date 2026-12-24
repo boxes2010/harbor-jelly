@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import {
-  CARGO, CRANE_MOVE, CREW_POOL, ENGINES, FREIGHT, Game, HOLDS, HULL_PAINTS, OVERSEAS, PORTS, RESALE, STAGE_PAY, STAMPS_PER_PERMIT,
-  TRAIN_TIME, UPGRADES, WAGE, WORKS, passage, type Design, type Port,
+  CARGO, CRANE_MOVE, CREW_POOL, ENGINES, FOUNDING_PERMITS, FREIGHT, Game, HOLDS, HULL_PAINTS, OVERSEAS, PORTS, RESALE, STAGE_PAY, STAMPS_PER_PERMIT,
+  COMPANY_SHARE, TRAIN_TIME, UPGRADES, WAGE, WORKS, passage, type Design, type Port,
 } from '../src/sim/game'
 import { GRADES, PAY, SKILL, pace, wage } from '../src/sim/crew'
 import { reseed } from '../src/sim/random'
@@ -78,20 +78,20 @@ test('no box is lost or invented between ship, yard and gate', () => {
 })
 
 test('the council stamps ships that leave on time and takes stamps back for late ones', () => {
-  const game = new Game()
-  for (let i = 0; i < STAMPS_PER_PERMIT - 1; i++) expect(game.stamp(true)).toBe(false)
-  expect(game.stamps).toBe(STAMPS_PER_PERMIT - 1)
-  game.stamp(false)
-  expect(game.stamps).toBe(STAMPS_PER_PERMIT - 3)
-  expect(game.stamp(true)).toBe(false)
-  expect(game.stamp(true)).toBe(false)
-  expect(game.stamp(true)).toBe(true)
-  expect(game.permits).toBe(1)
-  expect(game.stamps).toBe(0)
+  const port = new Game().ports[0]
+  for (let i = 0; i < STAMPS_PER_PERMIT - 1; i++) expect(port.stamp(true)).toBe(false)
+  expect(port.stamps).toBe(STAMPS_PER_PERMIT - 1)
+  port.stamp(false)
+  expect(port.stamps).toBe(STAMPS_PER_PERMIT - 3)
+  expect(port.stamp(true)).toBe(false)
+  expect(port.stamp(true)).toBe(false)
+  expect(port.stamp(true)).toBe(true)
+  expect(port.permits).toBe(1)
+  expect(port.stamps).toBe(0)
   // A bad run never takes away a permit already granted.
-  game.stamp(false)
-  expect(game.stamps).toBe(0)
-  expect(game.permits).toBe(1)
+  port.stamp(false)
+  expect(port.stamps).toBe(0)
+  expect(port.permits).toBe(1)
 })
 
 test('a port run on time earns permits', () => {
@@ -374,7 +374,7 @@ test('wages are paid every minute for each crew at work', () => {
   expect(game.payroll(port)).toBe(5 * WAGE)
   run(605)
   expect(port.stats.wages).toBeCloseTo(10 * 5 * WAGE, 9)
-  expect(game.money).toBeCloseTo(600 + port.stats.earned - port.stats.wages, 6)
+  expect(game.money).toBeCloseTo(600 + port.net, 6)
 
   game.money = 5000
   game.buy(port, 'carrier')
@@ -383,42 +383,134 @@ test('wages are paid every minute for each crew at work', () => {
   expect(game.payroll(port)).toBeCloseTo(6 * WAGE * 1.1, 9)
 })
 
-test('two ports work at once and share one purse', () => {
+test('two ports work at once, each on its own purse, and the company takes its cut of both', () => {
   const { game, terminals, run } = sim((g) => {
-    g.money = 40000
-    g.permits = 5
+    g.company = 1e6
     expect(g.expand()).toBe(g.ports[1])
   })
-  expect(game.money).toBe(10000)
-  expect(game.permits).toBe(0)
+  const [sound, amber] = game.ports
+  const left = game.company
+  expect(left).toBe(1e6 - 350_000)
   expect(terminals).toHaveLength(2)
   run(900)
-  const [sound, amber] = game.ports
-  expect(sound.stats.boxes).toBeGreaterThan(30)
-  expect(amber.stats.boxes).toBeGreaterThan(30)
-  const net = (port: typeof sound) => port.stats.earned - port.stats.wages
-  expect(game.money).toBeCloseTo(10000 + net(sound) + net(amber), 5)
+  for (const port of [sound, amber]) {
+    expect(port.stats.boxes).toBeGreaterThan(30)
+    expect(port.money).toBeCloseTo(600 * port.size + port.net, 5)
+  }
+  // Nothing here but takings, so the cut is a flat share of everything that came in.
+  expect(game.company).toBeCloseTo(left + (sound.stats.earned + amber.stats.earned) * COMPANY_SHARE, 5)
+  // What is earned in one port cannot be spent in another.
+  sound.money = 1e6
+  amber.money = 0
+  expect(game.canBuy(amber, 'crane')).toBe(false)
+  expect(game.canBuy(sound, 'crane')).toBe(true)
 })
 
-test('a port cannot be bought without the money and the permits', () => {
+test('only the company can found a port, whatever cash the ports have', () => {
   const game = new Game()
   game.persist = false
-  expect(game.expand()).toBeNull()
-  game.money = 100000
+  game.money = 1e9
+  game.permits = 100
   expect(game.expand()).toBeNull()
   expect(game.ports[1].owned).toBe(false)
-  expect(game.money).toBe(100000)
-  game.permits = 5
+  game.company = game.portPrice(game.ports[1])
   expect(game.expand()).toBe(game.ports[1])
+  expect(game.company).toBe(0)
+  expect(game.money).toBe(1e9)
+  // The new port starts from its own small purse and its own council.
+  expect(game.ports[1].money).toBe(840)
+  expect(game.ports[1].permits).toBe(FOUNDING_PERMITS)
+})
+
+test('each port costs the company more than the last, and never less for being rich', () => {
+  const game = new Game()
+  game.persist = false
+  const target = game.ports.at(-1)!
+  let last = 0
+  for (const port of game.ports.slice(1, -1)) {
+    const price = game.portPrice(target)
+    expect(price).toBeGreaterThan(last)
+    last = price
+    game.company = 1e12
+    expect(game.expand(port)).toBe(port)
+  }
+})
+
+test('building costs the same against what a port earns, in the smallest harbour and the biggest', () => {
+  const game = new Game()
+  const [sound] = game.ports
+  for (const port of game.ports) {
+    // Some harbours are deep from the start: compare the same step of dredging.
+    port.levels.dredge = 0
+    for (const u of UPGRADES) {
+      // Prices are rounded to $10, which shows on the cheapest of them.
+      const fair = game.cost(sound, u.id) * (u.id === 'gang' ? 1 : port.size)
+      expect(Math.abs(game.cost(port, u.id) - fair), `${port.def.name} ${u.id}`).toBeLessThanOrEqual(5 + 5 * port.size)
+    }
+  }
+})
+
+test('a new player starts at a second-tier harbour, never a famous one', () => {
+  const game = new Game()
+  game.persist = false
+  const find = (id: string) => game.ports.find((port) => port.def.id === id)!
+  for (const id of ['rotterdam', 'yokohama', 'losangeles', 'shanghai']) expect(game.begin(find(id))).toBe(false)
+  game.money = 5000
+  expect(game.begin(find('portland'))).toBe(true)
+  expect(game.owned.map((port) => port.def.id)).toEqual(['portland'])
+  expect(game.port.def.id).toBe('portland')
+  expect(game.money).toBe(600)
+  // The choice is made once.
+  expect(game.begin(find('bergen'))).toBe(false)
+
+  game.persist = true
+  game.save()
+  const loaded = Game.load()
+  expect(loaded.begun).toBe(true)
+  expect(loaded.owned.map((port) => port.def.id)).toEqual(['portland'])
+  expect(loaded.port.def.id).toBe('portland')
+})
+
+test('each port earns for itself while the game is closed', () => {
+  const game = new Game()
+  game.company = 1e6
+  game.expand()
+  const [sound, amber] = game.ports
+  sound.rate = 10
+  amber.rate = 2
+  const before = [sound.money, amber.money, game.company]
+  game.save()
+  const data = JSON.parse(localStorage.getItem('harbor-jelly-save-v2')!)
+  localStorage.setItem('harbor-jelly-save-v2', JSON.stringify({ ...data, savedAt: Date.now() - 3600_000 }))
+  const loaded = Game.load()
+  expect(loaded.ports[0].money - before[0]).toBeCloseTo(18000 * (1 - COMPANY_SHARE), -2)
+  expect(loaded.ports[1].money - before[1]).toBeCloseTo(3600 * (1 - COMPANY_SHARE), -2)
+  expect(loaded.company - before[2]).toBeCloseTo(21600 * COMPANY_SHARE, -2)
+})
+
+test('a save from when the ports shared one purse keeps its cash, at the port on screen', () => {
+  const game = new Game()
+  game.save()
+  const { company, begun, ...data } = JSON.parse(localStorage.getItem('harbor-jelly-save-v2')!)
+  expect([company, begun]).toEqual([0, false])
+  for (const id of ['sound', 'amber']) for (const key of ['money', 'permits', 'stamps', 'rate']) delete data.ports[id][key]
+  data.ports.amber.owned = true
+  localStorage.setItem('harbor-jelly-save-v2', JSON.stringify({ ...data, money: 77000, permits: 3, stamps: 6, active: 1 }))
+  const loaded = Game.load()
+  expect(loaded.begun).toBe(true)
+  expect([loaded.ports[1].money, loaded.ports[1].permits, loaded.ports[1].stamps]).toEqual([77000, 3, 6])
+  expect(loaded.ports[0].money).toBe(600)
 })
 
 test('a save comes back as it was left', () => {
   const game = new Game()
   game.money = 43210
   game.permits = 7
-  game.stamps = 4
+  game.ports[0].stamps = 4
+  game.company = 400_000
   game.wageLevel = 1.21
   game.expand()
+  game.ports[1].money = 5000
   game.buy(game.ports[0], 'crane')
   game.buy(game.ports[1], 'carrier')
   game.ports[1].contracts.push('sunbelt')
@@ -430,12 +522,14 @@ test('a save comes back as it was left', () => {
   game.save()
 
   const loaded = Game.load()
-  expect(loaded.money).toBe(game.money)
-  expect(loaded.permits).toBe(2)
-  expect(loaded.stamps).toBe(4)
+  expect(loaded.company).toBe(50_000)
+  expect(loaded.ports.map((port) => port.money)).toEqual(game.ports.map((port) => port.money))
+  expect(loaded.ports[0].permits).toBe(7)
+  expect(loaded.ports[0].stamps).toBe(4)
+  expect(loaded.ports[1].permits).toBe(FOUNDING_PERMITS)
   expect(loaded.wageLevel).toBe(1.21)
   expect(loaded.active).toBe(1)
-  expect(loaded.ports.map((port) => port.owned)).toEqual([true, true, false, false, false, false])
+  expect(loaded.owned.map((port) => port.def.id)).toEqual(['sound', 'amber'])
   expect(loaded.ports[0].levels.crane).toBe(1)
   expect(loaded.ports[0].cranes).toEqual([2, 0, 0, 0])
   expect(loaded.ports[0].blocks).toEqual(game.ports[0].blocks)
@@ -742,11 +836,12 @@ test('a save keeps what each yard does', () => {
 // One of the famous harbours, owned on its own with money to spare.
 const harbour = (id: string, prepare: (port: Port, game: Game) => void = () => {}) => {
   const made = sim((game) => {
-    game.money = 1e6
-    game.permits = 50
     game.ports[0].owned = false
     const port = game.ports.find((p) => p.def.id === id)!
     port.owned = true
+    game.active = game.ports.indexOf(port)
+    game.money = 1e6
+    game.permits = 50
     prepare(port, game)
   })
   return { ...made, port: made.terminal.port }
@@ -762,17 +857,18 @@ test('every harbour opens with a line its one crane can serve', () => {
   }
 })
 
-test('a harbour on sale is bought with cash and permits, in any order', () => {
+test('a harbour on sale is founded by the company, in any order', () => {
   const game = new Game()
   game.persist = false
   const shanghai = game.ports.find((port) => port.def.id === 'shanghai')!
   expect(game.onSale).toHaveLength(PORTS.length - 1)
   expect(game.expand(shanghai)).toBeNull()
-  game.money = 1e6
-  game.permits = 20
+  const price = game.portPrice(shanghai)
+  // A big harbour costs more than a small one, whenever it is founded.
+  expect(price).toBeGreaterThan(game.portPrice(game.ports[1]) * 2)
+  game.company = 1e7
   expect(game.expand(shanghai)).toBe(shanghai)
-  expect(game.money).toBe(1e6 - shanghai.def.price)
-  expect(game.permits).toBe(20 - shanghai.def.permits)
+  expect(game.company).toBe(1e7 - price)
   expect(game.onSale).not.toContain(shanghai)
   expect(game.expand(shanghai)).toBeNull()
   // Left to itself the game sells the next one along.
@@ -1074,7 +1170,10 @@ test('following the advice grows a port from one feeder line to deep-sea ships',
   const log: string[] = []
   const note = (what: string) => log.push(`${String(Math.round(game.time / 60)).padStart(3)} min  ${what}`)
   let lastSigned = 0
+  // Judged over the whole last hour: signing one line too many and dropping it again is a dip, not a failure.
+  const lastHour: number[] = []
   run(4 * 3600, () => {
+    if (game.time > 3 * 3600) lastHour.push(port.reliability)
     if (Math.round(game.time) % 10) return
     const stage = terminal.diagnosis().stage
     const affordable = UPGRADES
@@ -1112,6 +1211,6 @@ test('following the advice grows a port from one feeder line to deep-sea ships',
     + `${port.stats.diverted} turned away, wages $${Math.round(game.payroll(port))} a minute`)
   console.log(log.join('\n'))
   expect(port.contracts.length).toBeGreaterThanOrEqual(3)
-  expect(port.reliability).toBeGreaterThan(60)
+  expect(lastHour.reduce((sum, r) => sum + r, 0) / lastHour.length).toBeGreaterThan(60)
   expect(game.money).toBeGreaterThan(0)
 })

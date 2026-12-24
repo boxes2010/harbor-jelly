@@ -92,6 +92,10 @@ export const ZOOM_OUT = svg(lens + `<path d="M3.5 5h3" fill="none" stroke="curre
 export const SEAL = svg(
   `<path d="M5 10.4L3.4 15.4l2.9-1.3 1.5 2.3 1.3-5z" ${fill('maroon')}/><path d="M11 10.4l1.6 5-2.9-1.3-1.5 2.3-1.3-5z" ${fill('maroon')}/>`
   + `<circle cx="8" cy="6.6" r="5.6" ${fill('signalRed')}/><circle cx="8" cy="6.6" r="3" fill="none" stroke="var(--c-tile)" stroke-width="1.3"/>`, 16)
+// The company's house flag: money that founds new ports.
+export const FLAG = svg(
+  rect(2.6, 1.2, 1.7, 14, 0.8, 'timberDark') + `<path d="M4.3 2.2h9.5q1 0 .5.9L12.6 6l1.7 2.9q.5.9-.5.9H4.3z" ${fill('signalBlue')}/>`
+  + `<circle cx="8" cy="6" r="1.8" ${fill('white')}/>`, 16)
 export const HAT = svg(
   `<path d="M2.8 10.4a5.2 5.2 0 0110.4 0z" ${fill('signalYellow')}/>` + rect(6.9, 4.2, 2.2, 6.2, 1.1, 'amber')
   + rect(1.2, 10, 13.6, 2.6, 1.3, 'amber'), 16)
@@ -172,7 +176,7 @@ export const SHIP = svg(
 const land = (tone: Tone) => rect(1, 26, 30, 4, 1.5, tone)
 const palm = (x: number, top: number) => line(`M${x} 27V${top}`, 'timber', 1.6)
   + `<path d="M${x} ${top}q-5-3.6-7.6-.4 4.4-.9 7.6.4zM${x} ${top}q5-3.6 7.6-.4-4.4-.9-7.6.4zM${x} ${top}q-1.8-5.4-6-4.8 3.8 1.5 6 4.8zM${x} ${top}q1.8-5.4 6-4.8-3.8 1.5-6 4.8z" ${fill('leaf')}/>`
-export const PORT_ICONS: Record<Look, string> = {
+const PORT_ICONS: Record<Look, string> = {
   nordic: svg(
     land('grass') + rect(4.5, 15, 11, 11, 1, 'faluRed') + `<path d="M3.5 15.6l6.5-7.2 6.5 7.2z" ${fill('roofTile')}/>`
     + rect(8, 18.6, 4, 4, 0.6, 'white') + rect(21, 9, 5, 17, 1, 'white') + rect(21, 13, 5, 3, 0, 'signalRed')
@@ -204,3 +208,26 @@ export const PORT_ICONS: Record<Look, string> = {
     + `<circle cx="16" cy="17" r="4.7" ${fill('berry')}/>` + `<circle cx="16" cy="8.8" r="3" ${fill('berry')}/>` + line('M16 5.6V1.8', 'steel', 1),
   ),
 }
+// Harbours that share their scenery with another have a picture of their own.
+const OWN_ICONS: Record<string, string> = {
+  portland: svg(
+    land('grass') + `<path d="M1 27q3-6 8-5l5-3.4h9l3 4 5 4.4z" ${fill('stone')}/>` + rect(16.4, 6.4, 5.2, 13, 1, 'white', edge)
+    + rect(15.4, 5, 7.2, 2, 0.8, 'iron') + rect(17, 2.2, 4, 3.2, 0.8, 'lampAmber') + rect(6, 14.6, 8.4, 6, 0.8, 'white', edge)
+    + `<path d="M5 15l5.2-4.6 5.2 4.6z" ${fill('signalRed')}/>`,
+  ),
+  gulfport: svg(
+    rect(1, 25, 30, 5, 1.5, 'signalBlue') + `<path d="M3.6 19.4h24.8l-2.6 5.6q-.5 1-1.6 1H8q-1.1 0-1.6-1z" ${fill('white')} ${edge}/>`
+    + rect(18, 12.6, 6.6, 7, 1, 'signalBlue') + line('M12 19.4V5M12 6l-7 8M12 6l5 8', 'timberDark', 1.3)
+    + `<path d="M5.4 16.4q4.6 3.6 9.6-1.8-.6 6-5.4 5.4-3-.4-4.2-3.6z" ${fill('signalYellow')}/>`,
+  ),
+  bergen: svg(
+    `<path d="M1 27L10 9l7 9 5-6 9 15z" ${fill('leaf')}/>` + land('timber')
+    + ([['faluRed', 3], ['cream', 11.6], ['ochre', 20.2]] as [Tone, number][]).map(([tone, x]) =>
+      rect(x, 17, 8, 9.4, 0.6, tone) + `<path d="M${x - 0.6} 17.4l4.6-6 4.6 6z" ${fill('roofTile')}/>` + rect(x + 2.6, 19.4, 2.8, 3, 0.4, 'timberDark')).join(''),
+  ),
+  malaga: svg(
+    land('sand') + rect(14.6, 12, 2.8, 15, 1, 'timber') + `<circle cx="16" cy="11" r="8.6" ${fill('leaf')}/>`
+    + [[11.6, 9], [17.6, 6.4], [20.4, 12], [14.6, 14.6]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.1" ${fill('amber')}/>`).join(''),
+  ),
+}
+export const portIcon = (def: { id: string; look: Look }): string => OWN_ICONS[def.id] ?? PORT_ICONS[def.look]

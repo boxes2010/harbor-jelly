@@ -6,7 +6,7 @@ import {
 import { QUAY_CRANE, YARD_CRANE } from './models/cranes'
 import { brickWarehouse, marineTower, sakura, stoneLantern } from './models/landmarks'
 import { buildTown, type Floater } from './models/town'
-import type { Look, PortDef } from './sim/game'
+import { PORTS, type Look, type PortDef } from './sim/game'
 import { APRON_Z, BAY_Z, BERTH_X, BOLLARDS, GROUND_Y, LANE_EAST, LANE_WEST, TUG_QUAY } from './sim/layout'
 import { AISLES, BLOCK_PITCH, YARD, YARD_SIZE } from './sim/yard'
 import { C, FINISH } from './style'
@@ -355,7 +355,7 @@ export function buildHarbor(def: PortDef): Harbor {
   seabed(group, still)
   group.add(fuse(still), ...BERTH_X.map((_, berth) => numeral(berth)))
 
-  const town = buildTown(style)
+  const town = buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def))
   group.add(town.group)
   const floaters = [...town.floaters]
   const buoys: [THREE.Group, number][] = [

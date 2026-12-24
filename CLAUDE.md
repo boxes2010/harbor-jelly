@@ -9,7 +9,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `npm run shot` builds and saves a screenshot to `shot.png` after 7 seconds, using a throwaway save.
 - Dev switches go in the URL query, or in `HARBOR_QUERY` for Electron (for example `HARBOR_QUERY="fresh=1&ff=600" npm run shot`):
   `fresh` ignores and never writes the save, `ff=<seconds>` fast-forwards and logs a `STATS` line, `speed=<n>`,
-  `money=<n>`, `levels=max`, `events` (an event every 40 s), `panel=build|crew|ships|port`,
+  `money=<n>` (the port on screen), `company=<n>`, `start` (the choice of a first harbour), `levels=max`, `events` (an event every 40 s), `panel=build|crew|ships|port`,
   `hover=<upgrade id>` (pins a build card and its blueprint), `press=<css selector>` (clicks it after 5 s;
   several selectors parted by `;` are clicked in turn, half a second apart),
   `demo` (replays the money effects on a loop), `ports=2` (own every port), `port=1` or `port=shanghai` (own
@@ -36,10 +36,22 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - The port is a chain: berth, quay cranes, yard, gate. Throughput is set by the slowest link, and the player's job is to find and fix it.
 - The advice line must name the link that is really slow. A player who only follows it has to be able to grow
   the port; the four-hour test checks that.
-- Three things pay for building (`Price` in `game.ts`). Cash buys everything. Permits, shared across ports, are
+- Three things pay for building (`Price` in `game.ts`). Cash buys everything. Permits, kept by each port, are
   earned as stamps from ships that leave on time and are needed for anything that changes the footprint: berths,
-  dredging, the outer yard blocks, a new port. Someone to work it is needed for anything with people on it:
+  dredging, the outer yard blocks. Someone to work it is needed for anything with people on it:
   quay cranes, tractors, yard blocks, gate lanes, yard gangs.
+- Every port keeps its own cash, permits and income (`Port.money`, `Port.permits`, `Port.rate`), and pays for what is
+  built there. The company takes `COMPANY_SHARE` of every port's takings into `Game.company`, which founds new ports
+  and buys nothing else. So the fiftieth port is as much work as the first: never let one port's cash reach another.
+- Prices follow a port's trade (`Port.size`, from its smallest line's fee), so a big harbour earns more and costs
+  more and grows at the same pace as a small one. Yards other than container berths are priced alike everywhere,
+  because their customers pay alike everywhere. Measure a new port's first hours against Jelly Sound's.
+- The first five levels of most upgrades are cut in price (`OPENING` in `game.ts`), so that a new port has about
+  ten things to buy in its first ten minutes and its second line within twenty-five. Chance moves these times a
+  good deal: measure over several seeds.
+- A new port's price (`Game.portPrice`) goes up with the number of ports the company has. The first few are cheap;
+  after that it keeps step with the ports paying for it, so the wait for the next one never shrinks to nothing.
+- A new player picks a harbour marked `start` in `PORTS` (`Game.begin`). Famous harbours are never marked.
 - Every machine is a post held by a named worker (`src/sim/crew.ts`, `Port.workers`). A worker has a skill of one
   to three stars in each trade, a grade the player raises once they have put in the time, and a pay level;
   `pace()` turns those into how fast their machine goes, and `wage()` into what they cost a minute. A machine with
@@ -59,8 +71,8 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   their ships bring work (`Call.work`, seconds of one gang's labour) instead of boxes. They share the channel,
   the queue offshore, the tugs, the on-time bonus and the stamps with everything else. A yard can be turned over
   to another use when it is empty; what stood on it is sold with it.
-- The ports after the first two are famous harbours (`PORTS` in `game.ts`): Rotterdam, Yokohama, Los Angeles and
-  Shanghai. Any of them can be bought in any order, for cash and permits. Each is known by its skyline and by
+- Four of the ports are famous harbours (`PORTS` in `game.ts`): Rotterdam, Yokohama, Los Angeles and
+  Shanghai. Any of them can be founded in any order, with company money. Each is known by its skyline and by
   one rule of its own (`Rules`, on the port's definition), taken from the real place, which the simulation
   keeps and something in the world shows:
   Rotterdam has a tide (`Terminal.tide`, the water really rises and falls, a tide pole shows it) that holds
@@ -115,7 +127,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 
 ## Layout
 
-- `src/sim/` is the game: `terminal.ts` runs one port, `game.ts` holds the shared money and a `Port` for each terminal (levels, contracts, reliability, record) plus the save, `events.ts` the rare decisions, plus `ship.ts` (three size classes from `layout.ts`), `crane.ts` (quay cranes), `gantry.ts` (yard cranes, one lift at a time per block), `vehicles.ts`, `yard.ts`.
+- `src/sim/` is the game: `terminal.ts` runs one port, `game.ts` holds the company's money and a `Port` for each terminal (cash, permits, levels, contracts, reliability, record) plus the save, `events.ts` the rare decisions, plus `ship.ts` (three size classes from `layout.ts`), `crane.ts` (quay cranes), `gantry.ts` (yard cranes, one lift at a time per block), `vehicles.ts`, `yard.ts`.
 - A port is one long block (`BLOCK` in `src/kit.ts`) with four berths (`BERTH_X`) and twelve yard blocks, more than
   the strip shows at once. There are two views: close up, dragged along the quay, and the whole port. The build
   tray always shows the whole port. Sizes and counts come from those constants; do not hard-code positions.

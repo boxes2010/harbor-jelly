@@ -5,14 +5,14 @@ import '@fontsource/m-plus-rounded-1c/latin-900.css'
 import './ui.css'
 import type { Fx } from './fx'
 import {
-  CARGO_ICONS, CHECK, CLOSE, HAT, ICONS, INFO, LOCK, MINUS, PENNANT, PLUS, PORT_ICONS, SEAL, SHIP, SWAP, TRADE_ICONS, UP,
+  CARGO_ICONS, CHECK, CLOSE, FLAG, HAT, ICONS, INFO, LOCK, MINUS, PENNANT, PLUS, SEAL, SHIP, SWAP, TRADE_ICONS, UP,
   WORKS_ICONS,
-  ZOOM_IN, ZOOM_OUT, hat,
+  ZOOM_IN, ZOOM_OUT, hat, portIcon,
 } from './icons'
 import { GRADES, PAY, SKILL, TRADES, WAGE, pace, promotable, wage, type Post, type Trade, type Worker } from './sim/crew'
 import type { Events } from './sim/events'
 import {
-  CARGO, CREW_POOL, ENGINES, FITS, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, STAMPS_PER_PERMIT, STREAK, TRAIN_TIME, UPGRADES,
+  CARGO, COMPANY_SHARE, CREW_POOL, ENGINES, FITS, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, STAMPS_PER_PERMIT, STREAK, TRAIN_TIME, UPGRADES,
   WORKS,
   type CargoId, type ChainStage, type Contract, type Design, type Industry, type Offer, type Port, type Price, type UpgradeId,
   type Vessel, type Works,
@@ -56,6 +56,8 @@ const MAX_PIPS = 8
 const RATE_SPAN = 120
 
 const dollars = (n: number) => `${n < -0.5 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString()}`
+// A sum too long for a card's button.
+const brief = (n: number) => (n >= 1e6 ? `$${Math.round(n / 1e5) / 10}M` : n >= 1e4 ? `$${Math.round(n / 1e3)}K` : dollars(n))
 const cents = (n: number) => `$${n.toFixed(2)}`
 const plural = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`
 const minutes = (seconds: number) => `${Math.round(seconds / 6) / 10} min`
@@ -138,6 +140,8 @@ export interface UIHooks {
   view: () => { from: number; to: number }
   // Bring the close view to this point along the port.
   lookAt: (fraction: number) => void
+  // The harbour a new player starts from.
+  begin: (port: Port) => void
   // Switch between the close view and the whole port.
   zoom: () => void
 }
@@ -162,7 +166,7 @@ export class UI {
   // The ship the player is drawing up at a shipyard, and a ship of theirs about to be sold.
   private design: Design = { name: '', hull: HULL_PAINTS[0], size: 'feeder', engine: 1, fit: 'goods' }
   private selling = { id: 0, until: 0 }
-  // The ports' takings after wages at moments over the last couple of minutes, for the rate beside the cash.
+  // What the port on screen has kept at moments over the last couple of minutes, for the rate beside the cash.
   private takings: { at: number; sum: number }[] = []
   private run = 0
   private shown: number
@@ -182,6 +186,7 @@ export class UI {
     this.shown = game.money
     el('#hud').innerHTML = this.hudHtml()
     el('#dock').innerHTML = this.dockHtml()
+    if (!game.begun) this.offerStart()
     fx.onLand = () => this.kick(el('#cash'), 'bump')
     fx.onWindfall = () => this.kick(el('#cash'), 'jackpot')
 
@@ -502,7 +507,28 @@ export class UI {
   }
 
   // Another port is on screen: its lines replace the last port's on the contracts tab.
+  // A new player picks one of the second-tier harbours. The line under the question speaks for the one pointed at.
+  private offerStart(): void {
+    const sheet = el('#start')
+    const line = 'You start somewhere small. The famous harbours come later, once your company can pay for them.'
+    sheet.hidden = false
+    sheet.innerHTML = `<h2>Where will you build your first port?</h2><p>${line}</p>
+      <div class="places">${this.game.ports.map(({ def }, i) => (def.start ? `
+        <button class="place" data-do="begin" data-arg="${i}" data-says="${def.blurb}">
+          <span class="icon">${portIcon(def)}</span><b>${def.name}</b><small>${def.where ?? 'Somewhere at sea'}</small>
+        </button>` : '')).join('')}</div>`
+    const speak = (e: Event) => {
+      el('p', sheet).textContent = (e.target as HTMLElement).closest<HTMLElement>('.place')?.dataset.says ?? line
+    }
+    sheet.addEventListener('pointerover', speak)
+    sheet.addEventListener('focusin', speak)
+  }
+
   portChanged(): void {
+    // The counters belong to the port on screen: they start from its figures, not roll over from the last one's.
+    this.shown = this.game.money
+    this.takings = []
+    this.run = this.port.streak
     el('#tray section[data-tab=ships]').innerHTML = this.shipsHtml()
     this.written.delete(el('.roster'))
     this.chosen = null
@@ -545,9 +571,11 @@ export class UI {
         <span class="token">${PENNANT}</span><b></b><small></small></div>
       <div class="chip" id="crews" title="People who could take a new machine: those asking for work, and hands with nothing to work. Every quay crane, tractor, yard block and gate lane needs someone. Someone new comes asking every few minutes, and up to ${CREW_POOL} wait.">
         <span class="token">${HAT}</span><b></b><span class="ring"></span></div>
-      <div class="chip" id="permits" title="Permits from the council, needed for new berths, dredging, the outer yard blocks and new ports. Each ship that leaves on time earns a stamp, a late one loses two, and ten stamps make a permit.">
+      <div class="chip" id="permits" title="Permits from the council, needed for new berths, dredging and the outer yard blocks here. Each ship that leaves on time earns a stamp, a late one loses two, and ten stamps make a permit.">
         <span class="token">${SEAL}</span><b></b><span class="stamps">${'<i></i>'.repeat(STAMPS_PER_PERMIT)}</span></div>
-      <div class="chip" id="cash" title="Cash, and what the ports have been clearing a minute after wages. Wages are paid every minute."><i class="coin"></i><span class="sum"><b id="money"></b><small id="rate"></small></span></div>`
+      <div class="chip" id="company" title="The company's own money: ${COMPANY_SHARE * 100}% of everything your ports take in. It founds new ports, and a port's own cash cannot.">
+        <span class="cap">Company</span><span class="token">${FLAG}</span><b></b></div>
+      <div class="chip" id="cash" title="This port's cash, and what it has been clearing a minute after wages and the company's ${COMPANY_SHARE * 100}%. It pays for everything built here. Wages are paid every minute."><i class="coin"></i><span class="sum"><b id="money"></b><small id="rate"></small></span></div>`
   }
 
   private dockHtml(): string {
@@ -959,7 +987,7 @@ export class UI {
       <div class="group"><span class="spine">Harbours</span>${this.game.ports.map((port, i) => `
         <article class="card harbour" data-harbour="${i}" style="--stage: var(--c-navy)">
           <span class="pips"></span>
-          <span class="icon">${PORT_ICONS[port.def.look]}</span>
+          <span class="icon">${portIcon(port.def)}</span>
           <span class="needs"></span>
           <b class="name">${port.def.name}</b>
           <button class="btn buy" data-do="expand" data-arg="${i}"><span class="tag"></span></button>
@@ -1105,6 +1133,10 @@ export class UI {
         }
         break
       case 'expand': this.expand(target, Number(arg)); break
+      case 'begin':
+        el('#start').hidden = true
+        this.hooks.begin(game.ports[Number(arg)])
+        break
       case 'zoom': this.hooks.zoom(); break
       case 'choice': this.events.choose(Number(arg)); break
       case 'quiet': game.quiet = !game.quiet; game.save(); break
@@ -1164,9 +1196,11 @@ export class UI {
   private expand(button: HTMLElement, index: number): void {
     const sale = this.game.ports[index]
     if (sale.owned) return this.hooks.travel(index)
-    const price = this.game.portPrice(sale)
     if (!this.game.expand(sale)) return this.kick(button, 'nope')
-    this.paid(button, price, button.closest<HTMLElement>('.card')!)
+    // Paid by the company, so nothing leaves the port's own counter.
+    if (!this.game.god) this.kick(el('#company'), 'spent')
+    this.kick(button.closest<HTMLElement>('.card')!, 'bought')
+    if (this.game.sound) purchase()
     this.hooks.opened(sale)
   }
 
@@ -1314,8 +1348,8 @@ export class UI {
     this.put(el('#run b'), String(port.streak))
     this.put(el('#run small'), port.run ? `+${Math.round(port.run * 100)}%` : '')
 
-    // What the ports have cleared a minute, over the last couple of minutes of play.
-    const sum = game.ports.reduce((total, p) => total + p.stats.earned - p.stats.wages, 0)
+    // What the port has cleared a minute, over the last couple of minutes of play.
+    const sum = port.net
     this.takings.push({ at: game.time, sum })
     while (this.takings.length > 2 && game.time - this.takings[1].at >= RATE_SPAN) this.takings.shift()
     const since = this.takings[0]
@@ -1325,7 +1359,8 @@ export class UI {
     el('#rate').classList.toggle('down', rate !== null && rate < -0.5)
 
     this.put(el('#permits b'), game.god ? '∞' : String(game.permits))
-    all('#permits .stamps i').forEach((stamp, i) => stamp.classList.toggle('on', i < game.stamps))
+    all('#permits .stamps i').forEach((stamp, i) => stamp.classList.toggle('on', i < port.stamps))
+    this.put(el('#company b'), game.god ? '∞' : dollars(game.company))
     this.put(el('#crews b'), game.god ? '∞' : String(port.crews))
     const full = port.crews >= CREW_POOL
     el('#crews .ring').style.cssText = `--v: ${full ? 100 : port.training * 100}%; --tone: var(--c-${full ? 'green' : 'amber'})`
@@ -1335,7 +1370,7 @@ export class UI {
       port.def.contracts.some((c) => port.canSign(c.id)) || terminal.requests.length > 0)
     el('.tab[data-arg=crew]').classList.toggle('ping',
       port.applicants.length > 0 && port.vacancies().length > 0)
-    el('.tab[data-arg=port]').classList.toggle('ping', game.onSale.some((sale) => this.affordable(game.portPrice(sale))))
+    el('.tab[data-arg=port]').classList.toggle('ping', game.onSale.some((sale) => game.canExpand(sale)))
   }
 
   private affordable(price: Price): boolean {
@@ -1385,7 +1420,7 @@ export class UI {
   private price(button: HTMLElement, state: 'can' | 'short' | 'max' | 'locked', price: Price, also = ''): void {
     button.classList.toggle('gold', state === 'can')
     button.setAttribute('aria-disabled', String(state !== 'can'))
-    button.style.setProperty('--have', state === 'short' ? `${Math.min(1, this.game.money / price.cash) * 100}%` : '0%')
+    button.style.setProperty('--have', state === 'short' ? `${Math.min(1, this.port.money / price.cash) * 100}%` : '0%')
     this.put(el('.tag', button), state === 'max' ? CHECK : state === 'locked' ? LOCK
       : this.game.god ? 'Free' : `<i class="coin"></i>${dollars(price.cash)}${also}`)
   }
@@ -1409,7 +1444,7 @@ export class UI {
       best: dollars(s.best),
       earned: dollars(s.earned),
       wages: dollars(game.payroll(port)),
-      rate: dollars(game.rate * 60),
+      rate: dollars(port.rate * 60),
     }
     for (const [key] of RECORD) this.put(el(`.stat[data-stat=${key}] b`), values[key])
 
@@ -1417,16 +1452,17 @@ export class UI {
       const sale = game.ports[Number(card.dataset.harbour)]
       const { def } = sale
       const price = game.portPrice(sale)
-      const short = game.lacks(price, port)
-      const state = sale.owned ? 'max' : this.affordable(price) ? 'can' : 'short'
+      const state = sale.owned ? 'max' : game.canExpand(sale) ? 'can' : 'short'
       card.dataset.state = state
       card.classList.toggle('here', sale === port)
-      this.put(el('.needs', card), sale.owned || game.god || !price.permits ? ''
-        : `<span class="need${short.permits ? ' lacking' : ''}">${SEAL}${price.permits}</span>`)
-      this.price(el('.buy', card), state, price)
-      const missing = [short.cash ? `${dollars(short.cash)} more` : '', short.permits ? plural(short.permits, 'more permit') : ''].filter(Boolean)
+      const button = el('.buy', card)
+      button.classList.toggle('gold', state === 'can')
+      button.setAttribute('aria-disabled', String(state === 'short'))
+      button.style.setProperty('--have', state === 'short' ? `${Math.min(1, game.company / price) * 100}%` : '0%')
+      this.put(el('.tag', button), sale.owned ? CHECK : game.god ? 'Free' : `${FLAG}${brief(price)}`)
       card.dataset.tip = `<b>${def.name}${def.where ? `, ${def.where}` : ''}</b><span>${def.blurb}${def.rules ? ` ${def.rules.name}: ${def.rules.text}` : ''}</span>`
-        + (sale.owned ? `<em>${sale === port ? 'You are here' : 'Yours. Press to go there'}</em>` : missing.length ? `<strong>Need ${missing.join(' and ')}</strong>` : '')
+        + (sale.owned ? `<em>${sale === port ? 'You are here' : 'Yours. Press to go there'}</em>` : `<em>${dollars(price)} from the company.</em>`
+          + (state === 'short' ? `<strong>Need ${dollars(price - game.company)} more</strong>` : ''))
     }
 
     el('.switch[data-do=quiet]').setAttribute('aria-checked', String(game.quiet))

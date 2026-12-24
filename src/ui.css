@@ -118,14 +118,14 @@ svg { display: block; width: 100%; height: 100%; }
 #rate.down { color: var(--c-signalRed); }
 #cash.bump, #permits.bump, #run.bump { animation: bump 0.28s; }
 #cash.jackpot { animation: jackpot 0.55s; }
-#permits.spent, #crews.spent, #run.spent { animation: spent 0.4s; }
+#permits.spent, #crews.spent, #run.spent, #company.spent { animation: spent 0.4s; }
 /* The run of ships on time, and what it adds to the next bonus. */
 #run { gap: 5px; padding: 0 10px 0 7px; }
 #run small { font: 800 10.5px/1 var(--font); color: var(--c-green); }
 #run small:empty { display: none; }
 /* Permits and crews: the things besides cash that building can take. */
 .token { flex: none; width: 15px; height: 15px; }
-#permits, #crews { gap: 6px; padding: 0 10px 0 8px; }
+#permits, #crews, #company { gap: 6px; padding: 0 10px 0 8px; }
 .stamps { display: flex; gap: 1.5px; }
 .stamps i { width: 4px; height: 10px; border-radius: 2px; background: var(--well); }
 .stamps i.on { background: var(--c-signalRed); }
@@ -294,6 +294,8 @@ svg { display: block; width: 100%; height: 100%; }
 /* The fleet: the player's own ships, each with where she is and the two ends of her trade. */
 .hulls { display: flex; gap: 5px; }
 #tray section[data-tab='ships'] .group { flex: none; }
+#tray section[data-tab='port'] .group { flex: none; }
+#tray section[data-tab='port'] .group.wide { flex: 1 0 auto; }
 .deal.own { width: 190px; }
 .deal.own .lies { font-weight: 800; color: var(--c-signalBlue); }
 .deal.own[data-state='active'] .lies { color: var(--c-green); }
@@ -419,7 +421,7 @@ svg { display: block; width: 100%; height: 100%; }
 .bar i { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--c-inkSoft); transition: width 0.5s; }
 .delay.worst { font-weight: 800; }
 .delay.worst .bar i { background: var(--c-signalRed); }
-.tiles { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; align-content: center; }
+.tiles { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(92px, 1fr)); gap: 5px; align-content: center; }
 .stat { padding: 5px 9px 6px; border-radius: 10px; background: var(--c-tile); box-shadow: inset 0 0 0 1.5px var(--line); overflow: hidden; }
 .stat b { display: block; font: 900 15px/1.15 var(--font); font-variant-numeric: tabular-nums; }
 .stat span { font: 700 9.5px/1.2 var(--font); color: var(--c-inkSoft); white-space: nowrap; }
@@ -464,6 +466,25 @@ svg { display: block; width: 100%; height: 100%; }
 .choice span { font: 500 10.5px/1.3 var(--font); color: var(--c-inkSoft); }
 .fuse { height: 5px; margin-top: 12px; border-radius: 3px; background: var(--well); }
 .fuse i { display: block; height: 100%; border-radius: 3px; background: var(--c-signalRed); }
+
+/* A new player's first question, on a sheet of paper over the whole strip. */
+#start {
+  position: fixed; inset: 0; z-index: 12; justify-content: center; display: grid; align-content: center; justify-items: center; gap: 4px;
+  background: var(--c-paper);
+}
+#start h2 { margin: 0; font: 900 20px/1.2 var(--font); }
+#start p { margin: 0 0 10px; min-height: 16px; font-size: 12.5px; color: var(--c-inkSoft); }
+.places { display: flex; gap: 10px; max-width: 100vw; padding: 4px 14px 8px; box-sizing: border-box; overflow-x: auto; }
+.place {
+  flex: 0 0 116px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px 9px; border: 0; border-radius: 14px;
+  background: var(--c-tile); box-shadow: 0 0 0 1.5px var(--line), 0 3px 0 0 var(--c-enamelEdge), 0 3px 0 1.5px var(--line);
+  transition: transform 0.07s, box-shadow 0.07s;
+}
+.place:hover { background: var(--c-enamel); }
+.place:active { transform: translateY(3px); box-shadow: 0 0 0 1.5px var(--line); }
+.place .icon { flex: none; width: 56px; height: 56px; margin: 0; }
+.place b { font: 800 13px/1.2 var(--font); }
+.place small { font: 700 10px/1.2 var(--font); color: var(--c-inkSoft); }
 
 #toast {
   position: fixed; left: 50%; bottom: 10px; z-index: 9; transform: translateX(-50%);

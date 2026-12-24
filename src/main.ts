@@ -79,6 +79,9 @@ const game = fresh ? new Game() : Game.load()
 game.persist = !fresh
 if (params.has('money')) game.money = Number(params.get('money'))
 if (params.has('permits')) game.permits = Number(params.get('permits'))
+// ?company=<n> fills the company's purse, and ?start shows the choice of a first harbour, which ?fresh skips.
+if (params.has('company')) game.company = Number(params.get('company'))
+if (fresh) game.begun = !params.has('start')
 if (params.has('god')) game.god = true
 if (params.has('ports')) for (const port of game.ports) port.owned = true
 // ?port takes a number or a port's id, and owns that port if need be.
@@ -310,7 +313,7 @@ if (fastForward) {
   console.log('STATS ' + JSON.stringify({
     port: port.def.name, minutes: Math.round(game.time / 60), money: Math.round(game.money),
     reliability: Math.round(port.reliability), ...port.stats, yard: Math.round(terminal.yardFill * 100),
-    waiting: terminal.waiting, hint: terminal.hint(), rate: Math.round(game.rate * 60),
+    waiting: terminal.waiting, hint: terminal.hint(), rate: Math.round(port.rate * 60), company: Math.round(game.company),
     lost: Object.fromEntries(Object.entries(terminal.lost).map(([k, v]) => [k, Math.round(v)])),
   }))
 }
@@ -339,6 +342,17 @@ const ui = new UI(game, events, fx, {
   opened: (port) => {
     open(port).root.visible = false
     travel(game.ports.indexOf(port))
+  },
+  // The player has picked where to start: the harbour behind the choice makes way for theirs.
+  begin: (port) => {
+    if (!game.begin(port)) return
+    for (const world of worlds.filter(({ port: other }) => !game.owned.includes(other))) {
+      scene.remove(world.root)
+      worlds.splice(worlds.indexOf(world), 1)
+    }
+    if (!worlds.some((world) => world.port === port)) open(port)
+    show()
+    ui.portChanged()
   },
   // The stretch of the port in view, as fractions of its length.
   view: () => {
