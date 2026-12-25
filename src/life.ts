@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu'
+import { vertexColor } from 'three/tsl'
 import { BLOCK, QUAY_Z, SEABED, ball, mat, rand, smooth } from './kit'
+import type { Art } from './malaga/art'
 import { C } from './style'
 
 const random = rand(99)
@@ -9,6 +11,8 @@ interface School {
   phase: number
   cx: number
   rangeX: number
+  spread: number
+  depth: number
   offsets: Float32Array
 }
 
@@ -20,18 +24,28 @@ export class Life {
   private time = 0
   private dummy = new THREE.Object3D()
 
-  constructor() {
+  // A port with an art of its own has fish of its own.
+  constructor(art: Art | null = null) {
     const fishGeo = new THREE.SphereGeometry(1, 10, 8)
     fishGeo.scale(0.024, 0.009, 0.006)
     const kinds: [string, number, number][] = [
       [C.herring, 24, -11.5], [C.mackerel, 30, -7], [C.wrasse, 14, -3], [C.herring, 26, 0.5], [C.wrasse, 14, 4.5],
     ]
-    for (const [color, count, cx] of kinds) {
+    const painted = art && new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6 })
+    if (painted) painted.emissiveNode = vertexColor().xyz.mul(0.3)
+    for (const { fish, count, x, roam, spread, depth } of art?.shoals ?? []) {
+      const mesh = new THREE.InstancedMesh(fish, painted!, count)
+      mesh.frustumCulled = false
+      const offsets = Float32Array.from({ length: count * 4 }, random)
+      this.schools.push({ mesh, phase: random() * 10, cx: x, rangeX: roam, spread, depth, offsets })
+      this.group.add(mesh)
+    }
+    for (const [color, count, cx] of art ? [] : kinds) {
       const mesh = new THREE.InstancedMesh(fishGeo, mat(color, 0.4), count)
       mesh.frustumCulled = false
       const offsets = new Float32Array(count * 4)
       for (let i = 0; i < offsets.length; i++) offsets[i] = random()
-      this.schools.push({ mesh, phase: random() * 10, cx, rangeX: 1.6 + random(), offsets })
+      this.schools.push({ mesh, phase: random() * 10, cx, rangeX: 1.6 + random(), spread: 0.9, depth: -0.13, offsets })
       this.group.add(mesh)
     }
 
@@ -73,13 +87,13 @@ export class Life {
       const st = t * 0.11 + school.phase
       const sx = school.cx + Math.sin(st) * school.rangeX
       const sz = 0.6 + Math.sin(st * 1.7) * 0.25
-      const sy = -0.13 + Math.sin(st * 2.3) * 0.04
+      const sy = school.depth + Math.sin(st * 2.3) * 0.04
       const heading = Math.cos(st) >= 0 ? 0 : Math.PI
       for (let i = 0; i < school.mesh.count; i++) {
         const o = school.offsets
         const wobble = t * (0.6 + o[i * 4 + 3] * 0.5) + o[i * 4] * 20
         d.position.set(
-          sx + (o[i * 4] - 0.5) * 0.9 + Math.sin(wobble) * 0.05,
+          sx + (o[i * 4] - 0.5) * school.spread + Math.sin(wobble) * 0.05,
           Math.max(SEABED + 0.03, Math.min(-0.04, sy + (o[i * 4 + 1] - 0.5) * 0.14 + Math.sin(wobble * 1.3) * 0.02)),
           Math.max(QUAY_Z + 0.08, Math.min(BLOCK.z1 - 0.06, sz + (o[i * 4 + 2] - 0.5) * 0.35)),
         )

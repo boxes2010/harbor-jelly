@@ -176,3 +176,36 @@ export const LIGHT = {
   contactRadius: 0.12,
   contactStrength: 1.7,
 }
+
+// ---------------------------------------------------------------- the art of Málaga
+
+// Everything at Málaga that is not a ship or working gear is painted in the character of the city (`src/malaga/art/`):
+// the bay as it is under water, the August fair above.
+export const BAY = {
+  honey: '#ecd3ac', shade: '#d6b98f', joint: '#a48f72', coral: '#ff7a24', ember: '#ffb347', gorgonian: '#e0356f',
+  violet: '#a05ad0', urchin: '#3a2447', octopus: '#e8663f', sucker: '#f0b9a0', silver: '#ffffff', backBlue: '#2c6a9c',
+  gold: '#f0c04a', sand: '#f7ecdc', ripple: '#e8d2b0', pale: '#fff8ec', grass: '#2f8a5c', grassLight: '#7cc06a',
+  grassDark: '#1f6a57', amphora: '#cf7f4f', hullBlue: '#2f73b0', hullRed: '#c8413a', plank: '#8f6444', glow: '#5ff0ff',
+  surface: '#d3f4f6', body: '#0a93d0',
+} as const
+export const FERIA = {
+  red: '#d9303e', carmine: '#a81f3f', pink: '#f0588c', blossom: '#f9b3c6', white: '#fff6ea', albero: '#e8b04c',
+  alberoDark: '#cf9236', lime: '#a9c23f', sky: '#29a9c9', marigold: '#ff9e2c', violet: '#8a4bb0', road: '#6d5a62',
+  yard: '#7d6870',
+} as const
+
+// A day in six colours of the sky each: the top, the horizon, the clouds and the sun's light, at night, in twilight,
+// at dawn, at noon, in the golden hour and at dusk. How strong the light is stays as it is everywhere.
+type Shade = [top: string, horizon: string, cloud: string, sun: string]
+function day(night: Shade, twilight: Shade, dawn: Shade, noon: Shade, gold: Shade, dusk: Shade): Mood[] {
+  const shades = [night, night, twilight, dawn, noon, noon, noon, gold, dusk, twilight, night, night]
+  return MOODS.map((mood, i) => {
+    const [top, horizon, cloud, sun] = shades[i]
+    return { ...mood, top, horizon, cloud, sun }
+  })
+}
+// Bleached at noon, magenta at sundown, violet all night.
+export const FERIA_DAY = day(
+  ['#2e1a5a', '#5c2d86', '#7d4ba0', '#cfb4ff'], ['#6b3a94', '#f0688a', '#cf7aa8', '#ffb3b0'], ['#c3b4e6', '#ffc0c0', '#ffe6e8', '#ffcbb0'],
+  ['#5cc6e0', '#fff0d2', '#ffffff', '#fff3dc'], ['#f59aa8', '#ffb84f', '#ffd8c0', '#ffb263'], ['#a04aa6', '#ff5f7e', '#f590a8', '#ff7f78'],
+)

@@ -9,6 +9,8 @@ const WAVE_SPEED = 1.6
 const STEP = 1 / 60
 
 export class Water {
+  private skin: THREE.MeshPhysicalMaterial
+  private clear = new THREE.Color()
   readonly mesh: THREE.Mesh
   readonly meniscus: THREE.Line
   private h = new Float32Array(NX * NZ)
@@ -25,7 +27,8 @@ export class Water {
   // How far the whole surface stands above or below its usual level: the tide.
   level = 0
 
-  constructor() {
+  // A port with an art of its own has water of its own colour.
+  constructor(tint: { surface: string; body: string; reach: number } = { surface: C.waterSurface, body: C.waterBody, reach: 1.6 }) {
     const count = this.rightStart + NZ * 2
     const pos = new Float32Array(count * 3)
     const nor = new Float32Array(count * 3)
@@ -75,18 +78,20 @@ export class Water {
     geo.setIndex(index)
 
     const material = new THREE.MeshPhysicalMaterial({
-      color: C.waterSurface,
+      color: tint.surface,
       roughness: 0.06,
       transmission: 1,
       ior: 1.25,
       thickness: 0.1,
-      attenuationColor: C.waterBody,
-      attenuationDistance: 1.6,
+      attenuationColor: tint.body,
+      attenuationDistance: tint.reach,
       envMapIntensity: 0.3,
       clearcoat: 1,
       clearcoatRoughness: 0.05,
       side: THREE.DoubleSide,
     })
+    this.skin = material
+    this.clear.copy(material.color)
     this.mesh = new THREE.Mesh(geo, material)
     this.mesh.frustumCulled = false
 
@@ -99,6 +104,14 @@ export class Water {
       new THREE.LineBasicMaterial({ color: C.lampWhite, transparent: true, opacity: 0.85 }),
     )
     this.meniscus.frustumCulled = false
+  }
+
+  // The low sun and the night sky lie on the water as a film of colour.
+  // After dark the water itself is deeper.
+  film(color: THREE.Color, strength: number, night: number): void {
+    this.skin.color.copy(this.clear).multiplyScalar(1 - 0.5 * night)
+    this.skin.emissive.copy(color)
+    this.skin.emissiveIntensity = strength
   }
 
   contains(x: number, z: number): boolean {

@@ -268,6 +268,12 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   port (`forecast`, which follows from the time alone and is only scenery), clouds, moon, stars, rain and mist.
   A storm is the one kind of weather the game itself causes. The moods of the day are `MOODS` in `src/style.ts`.
   `src/horizon.ts` holds the far land behind each famous harbour, as outlines the sky cuts from paper.
+- `src/malaga/art/` is the look of everything at Málaga that is not a ship or working gear. An `Art` (`art.ts`) holds it all: the
+  colour of the water, the day's moods, the colours of the ground and the harbour's own buildings (`skin`), the quay wall, the apron,
+  the sea floor, the fish, and the sun, moon, stars, fireworks and skyline. `artOf(port)` gives a port its art or null for the
+  common look; `sea.ts` is the living bay and `fair.ts` the August fair. Another port gets one by adding it there, except that
+  `sky.ts` so far builds only Málaga's. Flat work goes in an `Inlay`, one mesh however many shapes it has. Give each port
+  its own art, but ships, cranes, vehicles, boxes and road markings stay the same everywhere.
 
 ## Visual style (mandatory)
 

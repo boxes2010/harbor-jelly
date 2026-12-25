@@ -156,7 +156,8 @@ const PEOPLE = [C.signalBlue, C.faluRed, C.ochre, C.teal, C.violet, C.cream, C.b
 // `variant` lays out another town of the same look, for harbours that share one.
 // Everything is laid out at once, so chance puts each thing in the same spot however far the town has come.
 // `bare` leaves out what a town with designs of its own puts there itself: the first houses, the cars and the lighthouse.
-export function buildTown(style: Look, variant = 0, bare = false): Town {
+// `walled` leaves out the harbour wall, for a port with an art of its own.
+export function buildTown(style: Look, variant = 0, bare = false, walled = false): Town {
   const look = LOOKS[style]
   const random = rand(SEEDS[style] + variant * 101)
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]
@@ -201,7 +202,8 @@ export function buildTown(style: Look, variant = 0, bare = false): Town {
   for (let row = 0; row < 6; row++) {
     const y = Y - 0.045 - row * 0.066
     for (let x = W + (row % 2 ? 0.02 : 0.12); x < E - 0.1; x += 0.205) {
-      g.add(chip(0.19, 0.056, 0.02, random() < 0.5 ? C.stone : C.rock, x + 0.095, y, QUAY_Z + 0.004))
+      const color = random() < 0.5 ? C.stone : C.rock
+      if (!walled) g.add(chip(0.19, 0.056, 0.02, color, x + 0.095, y, QUAY_Z + 0.004))
     }
   }
   for (let x = W + 0.01; x < E - 0.2; x += 0.41) g.add(chip(0.4, 0.02, 0.06, C.cream, x + 0.2, Y + 0.008, QUAY_Z - 0.022))

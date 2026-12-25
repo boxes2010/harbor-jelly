@@ -10,9 +10,18 @@ import { buildTown, type Floater, type Town } from './models/town'
 import { PORTS, type Look, type PortDef } from './sim/game'
 import { APRON_Z, BAY_Z, BERTH_X, BOLLARDS, GROUND_Y, LANE_EAST, LANE_WEST, TUG_QUAY } from './sim/layout'
 import { AISLES, BLOCK_PITCH, YARD, YARD_SIZE } from './sim/yard'
+import { artOf, type Art } from './malaga/art'
+import { Inlay, submerge } from './malaga/art/inlay'
 import { C, FINISH } from './style'
 
 export type { Floater }
+
+// The colours of the ground and the harbour's own buildings, where a port has no art of its own.
+const PLAIN: Art['skin'] = {
+  sand: C.sand, under: C.clay, apron: C.concrete, joint: C.stone, road: C.asphalt, yard: C.asphalt, line: C.white,
+  coping: C.concrete, edge: C.cream, house: C.cream, roof: C.slate, trim: C.signalBlue, shop: C.cream, vault: C.slate, door: C.signalBlue,
+  tank: C.white, band: C.signalRed,
+}
 
 export interface Harbor {
   group: THREE.Group
@@ -33,27 +42,29 @@ function paint(x0: number, x1: number, z0: number, z1: number, color: string, y 
   return slab(x0, x1, y, y + PAINT, z0, z1, color)
 }
 
-function ground(g: THREE.Group): void {
+function ground(g: THREE.Group, art: Art | null): void {
+  const skin = art?.skin ?? PLAIN
   const { x0, x1, z0, z1 } = BLOCK
   g.add(
-    slab(x0, x1, SEABED - 0.05, SEABED, z0, z1, C.sand),
-    slab(x0, x1, SEABED - 0.1, SEABED - 0.05, z0, z1, C.clay),
-    slab(x0, TERMINAL_X1, SEABED, QUAY_TOP, z0, QUAY_Z, C.concrete),
+    slab(x0, x1, SEABED - 0.05, SEABED, z0, z1, skin.sand),
+    slab(x0, x1, SEABED - 0.1, SEABED - 0.05, z0, z1, skin.under),
+    slab(x0, TERMINAL_X1, SEABED, QUAY_TOP, z0, QUAY_Z, skin.apron),
     slab(TERMINAL_X1, x1, SEABED, QUAY_TOP, z0, QUAY_Z, C.stone),
-    slab(x0, TERMINAL_X1, QUAY_TOP, GROUND_Y, z0, -0.5, C.asphalt),
+    slab(x0, TERMINAL_X1, QUAY_TOP, GROUND_Y, z0, -0.69, skin.yard),
+    slab(x0, TERMINAL_X1, QUAY_TOP, GROUND_Y, -0.69, -0.5, skin.road),
   )
   // The apron is cast in bays; the joints between them show.
-  for (let x = x0 + 1.13; x < TERMINAL_X1; x += 1.13) g.add(paint(x - 0.004, x + 0.004, -0.5, -0.052, C.stone, QUAY_TOP))
+  for (let x = x0 + 1.13; x < TERMINAL_X1; x += 1.13) g.add(paint(x - 0.004, x + 0.004, -0.5, -0.052, skin.joint, QUAY_TOP))
 
   // Quay wall: steel sheet piling under a concrete cap, coping stones along the edge.
-  for (let x = x0 + 0.07; x < TERMINAL_X1; x += 0.14) g.add(chip(0.075, 0.32, 0.024, C.steel, x, -0.09, QUAY_Z + 0.004))
+  if (!art) for (let x = x0 + 0.07; x < TERMINAL_X1; x += 0.14) g.add(chip(0.075, 0.32, 0.024, C.steel, x, -0.09, QUAY_Z + 0.004))
   for (let x = x0; x < TERMINAL_X1 - 0.01; x += 1.85) {
     const length = Math.min(1.84, TERMINAL_X1 - x)
-    g.add(rbox(length, 0.07, 0.034, C.concrete, x + length / 2, 0.104, QUAY_Z + 0.008, 0.008))
+    g.add(rbox(length, 0.07, 0.034, skin.coping, x + length / 2, 0.104, QUAY_Z + 0.008, 0.008))
   }
   for (let x = x0; x < TERMINAL_X1 - 0.01; x += 0.6) {
     const length = Math.min(0.59, TERMINAL_X1 - x)
-    g.add(rbox(length, 0.016, 0.054, C.cream, x + length / 2, QUAY_TOP + 0.007, -0.022, 0.006))
+    g.add(rbox(length, 0.016, 0.054, skin.edge, x + length / 2, QUAY_TOP + 0.007, -0.022, 0.006))
   }
   g.add(paint(x0, TERMINAL_X1, -0.056, -0.046, C.signalYellow, QUAY_TOP + 0.0005))
   for (let x = BOLLARDS.x0; x < TERMINAL_X1; x += BOLLARDS.pitch) {
@@ -76,7 +87,7 @@ function ground(g: THREE.Group): void {
       for (let y = -0.08; y < 0.13; y += 0.035) g.add(chip(0.04, 0.006, 0.006, C.signalYellow, berth + end, y, QUAY_Z + 0.03))
     }
   }
-  for (let x = x0 + 0.4; x < x1; x += 0.5) {
+  if (!art) for (let x = x0 + 0.4; x < x1; x += 0.5) {
     const crust = ball(0.02 + random() * 0.015, random() < 0.5 ? C.mussel : C.moss, x + random() * 0.3, -0.06 - random() * 0.15, QUAY_Z + 0.014)
     crust.scale.z = 0.4
     g.add(crust)
@@ -91,9 +102,9 @@ function ground(g: THREE.Group): void {
   // through lane from the bays beside it, and a yellow box marks every crossing, which is kept clear.
   const lines: [number, number][] = [[(BAY_Z + LANE_WEST) / 2, GROUND_Y], [(LANE_EAST + APRON_Z) / 2, QUAY_TOP]]
   for (const [z, y] of lines) {
-    for (let x = TERMINAL_X0 + 0.3; x < TERMINAL_X1 - 0.9; x += 0.32) g.add(paint(x, x + 0.14, z - 0.004, z + 0.004, C.white, y))
+    for (let x = TERMINAL_X0 + 0.3; x < TERMINAL_X1 - 0.9; x += 0.32) g.add(paint(x, x + 0.14, z - 0.004, z + 0.004, skin.line, y))
   }
-  g.add(paint(TERMINAL_X0 + 0.2, TERMINAL_X1, -0.488, -0.482, C.white), paint(TERMINAL_X0 + 0.2, TERMINAL_X1 - 0.9, -0.681, -0.676, C.white))
+  g.add(paint(TERMINAL_X0 + 0.2, TERMINAL_X1, -0.488, -0.482, skin.line), paint(TERMINAL_X0 + 0.2, TERMINAL_X1 - 0.9, -0.681, -0.676, skin.line))
   for (const aisle of AISLES) {
     for (const [from, to, y] of [[-0.585, -0.49, GROUND_Y], [-0.425, -0.325, QUAY_TOP]]) {
       for (const dx of [-0.37, 0.37]) g.add(paint(aisle + dx - 0.004, aisle + dx + 0.004, from, to, C.signalYellow, y))
@@ -104,7 +115,7 @@ function ground(g: THREE.Group): void {
 }
 
 // A numeral painted on the apron at each berth.
-function numeral(berth: number): THREE.Mesh {
+function numeral(berth: number, lift = 0.001): THREE.Mesh {
   const canvas = document.createElement('canvas')
   canvas.width = 256
   canvas.height = 128
@@ -122,7 +133,7 @@ function numeral(berth: number): THREE.Mesh {
     new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: FINISH.ground }),
   )
   mesh.rotation.x = -Math.PI / 2
-  mesh.position.set(BERTH_X[berth], QUAY_TOP + 0.001, -0.15)
+  mesh.position.set(BERTH_X[berth], QUAY_TOP + lift, -0.15)
   mesh.receiveShadow = true
   return mesh
 }
@@ -166,7 +177,7 @@ function cityside(g: THREE.Group, look: Look, from: number, to: number): void {
   }
 }
 
-function terminal(g: THREE.Group, def: PortDef): void {
+function terminal(g: THREE.Group, def: PortDef, skin: Art['skin']): void {
   const [first, last] = def.rules?.plots ?? [0, YARD.blocks - 1]
   const open = (block: number) => block >= first && block <= last
   if (first > 0) cityside(g, def.look, 0, first - 1)
@@ -176,8 +187,8 @@ function terminal(g: THREE.Group, def: PortDef): void {
     if (!open(block)) continue
     const x0 = YARD.x0 + block * BLOCK_PITCH - 0.11
     const x1 = x0 + YARD_SIZE.x + 0.04
-    for (const z of [-0.698, -1.118]) g.add(paint(x0, x1, z, z + 0.006, C.white))
-    for (const x of [x0, x1 - 0.006]) g.add(paint(x, x + 0.006, -1.112, -0.698, C.white))
+    for (const z of [-0.698, -1.118]) g.add(paint(x0, x1, z, z + 0.006, skin.line))
+    for (const x of [x0, x1 - 0.006]) g.add(paint(x, x + 0.006, -1.112, -0.698, skin.line))
     g.add(slab(x0 - 0.05, x1 + 0.05, GROUND_Y, GROUND_Y + 0.004, YARD_CRANE.back - 0.008, YARD_CRANE.back + 0.008, C.iron))
   }
   for (let aisle = 0; aisle < YARD.blocks - 1; aisle++) {
@@ -194,14 +205,14 @@ function terminal(g: THREE.Group, def: PortDef): void {
   // Terminal office with its control tower, and staff cars beside it.
   const office = new THREE.Group()
   office.add(
-    rbox(0.36, 0.15, 0.2, C.cream, 0, 0.075, 0, 0.012),
-    rbox(0.39, 0.016, 0.23, C.slate, 0, 0.155, 0, 0.006),
+    rbox(0.36, 0.15, 0.2, skin.house, 0, 0.075, 0, 0.012),
+    rbox(0.39, 0.016, 0.23, skin.roof, 0, 0.155, 0, 0.006),
     chip(0.07, 0.03, 0.06, C.steel, -0.09, 0.176, -0.03),
-    chip(0.036, 0.056, 0.008, C.signalBlue, -0.02, 0.028, 0.101),
-    chip(0.3, 0.012, 0.01, C.signalBlue, 0, 0.139, 0.101),
-    rbox(0.08, 0.34, 0.08, C.white, 0.2, 0.17, -0.04, 0.012),
+    chip(0.036, 0.056, 0.008, skin.trim, -0.02, 0.028, 0.101),
+    chip(0.3, 0.012, 0.01, skin.trim, 0, 0.139, 0.101),
+    rbox(0.08, 0.34, 0.08, skin.house, 0.2, 0.17, -0.04, 0.012),
     rbox(0.13, 0.05, 0.13, C.glass, 0.2, 0.36, -0.04, 0.014),
-    rbox(0.15, 0.014, 0.15, C.slate, 0.2, 0.392, -0.04, 0.005),
+    rbox(0.15, 0.014, 0.15, skin.roof, 0.2, 0.392, -0.04, 0.005),
     cyl(0.003, 0.004, 0.08, C.rope, 0.2, 0.44, -0.04, 6),
     bulb(0.007, C.lampRed, 0.2, 0.484, -0.04),
   )
@@ -242,11 +253,11 @@ function terminal(g: THREE.Group, def: PortDef): void {
   // Service yard at the west end: the workshop, fuel tanks and spare gear.
   const west = TERMINAL_X0
   const shop = new THREE.Group()
-  const vault = prism([[-0.27, 0], [-0.2, 0.07], [0, 0.1], [0.2, 0.07], [0.27, 0]], 0.36, C.slate, 0.008)
+  const vault = prism([[-0.27, 0], [-0.2, 0.07], [0, 0.1], [0.2, 0.07], [0.27, 0]], 0.36, skin.vault, 0.008)
   vault.position.y = 0.16
-  shop.add(rbox(0.52, 0.16, 0.34, C.cream, 0, 0.08, 0, 0.012), vault)
+  shop.add(rbox(0.52, 0.16, 0.34, skin.shop, 0, 0.08, 0, 0.012), vault)
   for (const x of [-0.13, 0.11]) {
-    shop.add(chip(0.16, 0.12, 0.008, C.signalBlue, x, 0.062, 0.171))
+    shop.add(chip(0.16, 0.12, 0.008, skin.door, x, 0.062, 0.171))
     for (let k = 1; k < 5; k++) shop.add(chip(0.16, 0.004, 0.01, C.navy, x, k * 0.025, 0.171))
   }
   shop.add(chip(0.03, 0.05, 0.008, C.timberDark, 0.235, 0.027, 0.171), chip(0.42, 0.014, 0.01, C.signalYellow, 0, 0.142, 0.171))
@@ -254,9 +265,9 @@ function terminal(g: THREE.Group, def: PortDef): void {
   g.add(shop)
   for (const x of [west + 0.86, west + 1.06]) {
     g.add(
-      cyl(0.085, 0.085, 0.2, C.white, x, GROUND_Y + 0.1, -1.04, 20),
-      cyl(0.087, 0.087, 0.024, C.signalRed, x, GROUND_Y + 0.14, -1.04, 20),
-      cone(0.085, 0.03, C.white, x, GROUND_Y + 0.215, -1.04, 20),
+      cyl(0.085, 0.085, 0.2, skin.tank, x, GROUND_Y + 0.1, -1.04, 20),
+      cyl(0.087, 0.087, 0.024, skin.band, x, GROUND_Y + 0.14, -1.04, 20),
+      cone(0.085, 0.03, skin.tank, x, GROUND_Y + 0.215, -1.04, 20),
       chip(0.008, 0.2, 0.008, C.steel, x + 0.06, GROUND_Y + 0.1, -0.975),
     )
   }
@@ -350,13 +361,24 @@ export function buildHarbor(def: PortDef): Harbor {
   const style = def.look
   const group = new THREE.Group()
   const still = new THREE.Group()
-  ground(still)
-  terminal(still, def)
+  const art = artOf(def.id)
+  ground(still, art)
+  terminal(still, def, art?.skin ?? PLAIN)
   still.add(goodsGround())
-  seabed(group, still)
-  group.add(fuse(still), ...BERTH_X.map((_, berth) => numeral(berth)))
+  if (art) {
+    const wall = new Inlay('wall', QUAY_Z + 0.003)
+    const apron = new Inlay('floor', QUAY_TOP + 0.0004)
+    const bed = new Inlay('floor', SEABED + 0.0006)
+    const live = new THREE.Group()
+    const sunk = new THREE.Group()
+    art.wall(wall)
+    art.apron(apron, live)
+    art.bed(bed, sunk, live)
+    group.add(submerge(fuse(sunk)), wall.build(true), apron.build(), bed.build(true), live)
+  } else seabed(group, still)
+  group.add(fuse(still), ...BERTH_X.map((_, berth) => numeral(berth, art ? 0.004 : 0.001)))
 
-  const town = buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def), def.city)
+  const town = buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def), def.city, !!art)
   town.add(goodsSteps())
   group.add(town.group)
   const floaters: Floater[] = []

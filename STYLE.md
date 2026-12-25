@@ -24,7 +24,7 @@ Colour and shape values live in `src/style.ts`. This file explains the rules beh
 - **Nordic house colours** (`faluRed`, `ochre`, `white`, `paleBlue`, `mint`, `pink`) with `roofTile`, `roofTerracotta` or `slate` roofs.
 - Each port has its own surroundings (`LOOKS` in `src/harbor.ts`). The sunbelt look uses `white`, `cream`, `ochre`, `pink`
   and `clay` houses under `roofTerracotta` or `roofTile`, `sand` land, palms, and a `signalBlue` and `white` lighthouse.
-  The terminal itself looks the same everywhere.
+  The working gear looks the same everywhere: ships, cranes, vehicles, boxes, bollards, fenders and yellow markings.
 - Ship hulls are a deep colour above the waterline (`navy`, `tealDeep`, `maroon`, `iron`) and `antifoul` below,
   with a white boot-top between them, a `deck` red deck, and one accent colour on the funnel band and the stripe under the deck.
   Warships are the exception: `slate` hulls and `steel` upperworks, with no accent.
@@ -81,12 +81,19 @@ which bakes it into a few meshes; only parts that move on their own stay separat
 - **Far land is paper too** (`src/horizon.ts`): a mountain, a skyline or a bridge behind a famous harbour is a
   flat cut-out in two tones of the sky above it, with white only for snow. It fades in mist and under cloud.
 
+- **A port with an art of its own** (`src/malaga/art/`) is painted in the character of its city wherever nothing works:
+  the water and all that lives in it, the quay wall, the paving, the harbour's buildings, the sun, the moon and the colours of the day.
+  Málaga is the living bay (`BAY`: turquoise water, seagrass, octopus, a sunken beach boat) under the August fair (`FERIA`:
+  a flamenco dress for each berth, paper lanterns, magenta sundowns, violet nights with fireworks). Take shapes and colours from
+  the real city and draw them afresh; never copy a known work. Such a day may be stronger in colour than the common one, but the boxes must
+  still stand out against it. Warm colours under water are given some of their red back (`warmth` in `inlay.ts`).
+
 ## Material
 
 - Roughness comes from `FINISH`: `matte` for most props, `ground` for land, `paint` for containers, `hull` for boats, `wet` for fish.
 - Metalness is always 0.
 - Many repeated objects use one instanced mesh with per-instance colour.
-- The sea is the one glossy, see-through material: `waterSurface` tint, `waterBody` absorption, a thin white line on its cut edge. Keep it shallow and secondary to the land.
+- The sea is the one glossy, see-through material: `waterSurface` tint, `waterBody` absorption, a thin white line on its cut edge. Keep it shallow and secondary to the land. A port with an art of its own tints it.
 
 ## Light and rendering
 
@@ -95,7 +102,7 @@ which bakes it into a few meshes; only parts that move on their own stay separat
   moon lights the port, cooler and dimmer but still easy to read.
 - Weather is gentle and stays in the background: cut-paper clouds that drift along the top of the strip, a
   greyer sky and softer shadows under cloud, thin rain that rings the water, low mist that thins with height.
-  Clouds, moon and stars are flat cut-outs pinned to the backdrop. Nothing flashes.
+  Clouds, moon and stars are flat cut-outs pinned to the backdrop. Nothing flashes: even fireworks swell and fade over seconds.
 - At dusk the lamps come up and windows light in two lots (`pane()` in `src/kit.ts`); coloured signal lamps
   always burn. Gulls fly off for the night and the jellies glow brighter.
 - Shadows are soft and filtered. No hard shadow edges.

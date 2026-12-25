@@ -4,6 +4,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { builtinAOContext, mrt, normalView, pass, screenUV } from 'three/tsl'
 import { Fx, WINDFALL } from './fx'
 import { buildHarbor, type Harbor } from './harbor'
+import { artOf, type Art } from './malaga/art'
 import { BLOCK } from './kit'
 import { Life } from './life'
 import { Events } from './sim/events'
@@ -169,6 +170,8 @@ interface World {
   port: Port
   root: THREE.Group
   water: Water
+  life: Life
+  art: Art | null
   harbor: Harbor
   terminal: Terminal
   // The town and the goods yard as they were last drawn.
@@ -177,13 +180,15 @@ interface World {
 const worlds: World[] = []
 
 function open(port: Port): World {
-  const water = new Water()
+  const art = artOf(port.def.id)
+  const water = new Water(art?.water)
+  const life = new Life(art)
   const harbor = buildHarbor(port.def)
   const terminal = new Terminal(game, port, water)
   harbor.town.grow(port.scenery)
   terminal.townPart = (place, step) => harbor.town.part(place, step)
   const root = new THREE.Group()
-  root.add(harbor.group, terminal.group, water.mesh, water.meniscus)
+  root.add(harbor.group, terminal.group, water.mesh, water.meniscus, life.group)
   const onScreen = () => fx.enabled && game.port === port
   terminal.onPay = (at, amount) => onScreen() && fx.earn(at, amount)
   terminal.onBuilt = (at) => onScreen() && fx.ring(at)
@@ -200,7 +205,7 @@ function open(port: Port): World {
     fx.stamp(at, document.getElementById('permits')!, () => ui.stamped())
     if (game.sound && bonus > 0) (bonus >= WINDFALL ? windfall : payout)()
   }
-  const world: World = { port, root, water, harbor, terminal, grown: { ...port.scenery } }
+  const world: World = { port, root, water, life, art, harbor, terminal, grown: { ...port.scenery } }
   worlds.push(world)
   scene.add(root)
   return world
@@ -215,8 +220,6 @@ show()
 scene.add(city.group)
 // ?typhoon=<seconds> brings the next typhoon at the port on screen that near, for looking at it.
 if (params.has('typhoon')) worldOf(game.port).terminal.hasten(Number(params.get('typhoon')))
-const life = new Life()
-scene.add(life.group)
 const events = new Events(game, () => worlds, params.has('events'))
 if (game.awayNote) events.announce(game.awayNote)
 
@@ -285,7 +288,7 @@ function scenery(dt: number): void {
     : fixedWeather ?? (racing ? 'fair' : undefined) ?? forecast(game.time, here.port.def.look, game.ports.indexOf(here.port))
   sky.update(dt, fixedHour ?? (racing ? 13 : hourAt(game.time)), WEATHERS[weather], {
     x: cam.x, span: cam.tall * camera.aspect, tall: cam.tall,
-  }, here.water, here.port.def.look, skyOver !== here.port)
+  }, here.water, here.port.def.look, here.art, skyOver !== here.port)
   skyOver = here.port
   const storm = sky.weather.gloom > 0.5
   if (time > nextRipple) {
@@ -295,7 +298,7 @@ function scenery(dt: number): void {
     here.water.disturb(x, 0.1 + Math.random() * 0.95, (Math.random() - 0.5) * size, 0.2)
   }
   here.water.update(dt)
-  life.update(dt, sky.night)
+  here.life.update(dt, sky.night)
   const { town } = here.harbor
   const steps = here.port.scenery
   const news = [...TOWN, ...GOODS].find(({ id }) => here.grown[id] !== steps[id])
