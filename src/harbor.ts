@@ -5,6 +5,7 @@ import {
 } from './kit'
 import { QUAY_CRANE, YARD_CRANE } from './models/cranes'
 import { goodsGround, goodsSteps } from './models/goods'
+import { gleam } from './gleam'
 import { brickWarehouse, marineTower, sakura, stoneLantern } from './models/landmarks'
 import { buildTown, townGround, type Floater, type Town } from './models/town'
 import { PORTS, type Look, type PortDef } from './sim/game'
@@ -388,7 +389,10 @@ export function buildHarbor(def: PortDef): Harbor {
     group.add(wall.build(true), front.build(true), apron.build())
   } else seabed(bottom, floor)
   bottom.add(fuse(floor))
-  group.add(fuse(still), ...BERTH_X.map((_, berth) => numeral(berth, art ? 0.004 : 0.001)))
+  const fixed = fuse(still)
+  const shine = gleam(fixed, { floor: QUAY_TOP })
+  if (shine) fixed.add(shine)
+  group.add(fixed, ...BERTH_X.map((_, berth) => numeral(berth, art ? 0.004 : 0.001)))
 
   const town = def.city ? townGround() : buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def))
   town.add(goodsSteps())

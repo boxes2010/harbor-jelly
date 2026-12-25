@@ -2,6 +2,7 @@
 // there can be picked, zoomed in on and dressed as the player likes. What it does for the port is in `sim/city.ts`.
 import * as THREE from 'three/webgpu'
 import { CLOSE, ICONS, LOCK, NEXT } from './icons'
+import { gleam } from './gleam'
 import { fuse } from './kit'
 import { EXTRAS } from './malaga/extras'
 import { CATALOG, build, designOf, type KindId, type Paint } from './malaga/catalog'
@@ -13,6 +14,7 @@ import {
 } from './sim/city'
 import type { Game, Port, Price } from './sim/game'
 import { detail } from './malaga/fine'
+import { folk } from './malaga/parts'
 import { C } from './style'
 import type { Look } from './ui'
 
@@ -26,27 +28,37 @@ const ROW = -0.76
 // How much the designs are enlarged as they are set down, so that everything stands right beside a box: a storey is
 // about 0.1, and a sight is as much bigger than a house as it is in the real city, or nearly.
 const SCALE: Record<Exclude<KindId, 'sights'>, number> = { homes: 1.6, cafes: 1.6, gardens: 1.8, boats: 1.45, lamps: 1.4, promenade: 1.8, cats: 0.62 }
-const SIGHT_SCALE: Record<string, number> = { farola: 1.75, atarazanas: 2.4, teatro: 2.4, malagueta: 3, cubo: 2.2, catedral: 2.8, alcazaba: 2.9, gibralfaro: 2.7 }
-const scaleOf = (kind: KindId, style: string): number => (kind === 'sights' ? SIGHT_SCALE[style] : SCALE[kind])
+const SIGHT_SCALE: Record<string, number> = { farola: 2.75, atarazanas: 2.4, teatro: 2.4, malagueta: 3, cubo: 2.2, catedral: 2.8, alcazaba: 2.9, gibralfaro: 2.7 }
+// Within a kind, too, each thing has the size it has in life: a block of flats beside a fisherman's cottage, a yacht beside
+// a rowing boat. No home is wider than 0.62 nor a boat longer than 1.1, which is what the plots have room for.
+const SIZES: Record<string, number> = {
+  casamata: 1.4, hut: 1.4, cortijo: 1.6, pueblo: 1.6, corralon: 1.75, barrio: 1.65, patio: 1.75, balcones: 2, pintada: 1.85, cierros: 2, barroca: 2.1, mirador: 2.1,
+  larios: 2.15, modernista: 2.15, neomudejar: 2.05, limonar: 1.9, nazari: 1.85, caleta: 1.8, relax: 1.85, streamline: 2.05, mural: 2.15, jardines: 2.4, picasso: 2.15, palacio: 2.1,
+  kiosk: 1.4, chiringuito: 1.5, espeto: 1.5, grancafe: 1.85, azotea: 1.95, balneario: 1.45, bodega: 1.7,
+  arboreto: 1.65, palmeras: 1.95, geranios: 1.6,
+  jabega: 1.15, bote: 1, patin: 1, pesquero: 1.6, snipe: 1.05, llaut: 1.25, latina: 1.7, regata: 1.3, cristal: 1.7, golondrina: 2.4, catamaran: 2.3, yate: 3, goleta: 2.25, fenicio: 2.15, verbena: 2.75,
+}
+const scaleOf = (kind: KindId, style: string): number => (kind === 'sights' ? SIGHT_SCALE[style] : SIZES[style] ?? SCALE[kind])
 // Where the things bought in levels stand to begin with, in the order they are built.
 const PLOTS: Record<LevelKind, Spot[]> = {
-  homes: [[7.72, Y, ROW], [8.85, Y, ROW], [6.68, Y, ROW], [10.42, Y, ROW], [5.05, Y, ROW], [4.3, UP, -1.75], [7.46, UP, -1.75]],
-  cafes: [[7.2, Y, ROW], [9.9, Y, ROW], [5.6, Y, ROW], [12.8, Y, ROW], [10.84, UP, -1.75]],
-  gardens: [[8.28, Y, ROW + 0.04], [6.14, Y, ROW + 0.04], [10.98, Y, ROW + 0.04], [13.45, Y, ROW + 0.04]],
-  boats: [[8.6, 0, 0.42], [7.3, 0, 0.44], [10.6, 0, 0.42], [5.4, 0, 0.42], [11.8, 0, 0.46]],
+  homes: [[7.52, Y, ROW], [8.76, Y, ROW], [6.28, Y, ROW], [10.56, Y, ROW], [12.74, Y, ROW], [4.33, UP, -1.75], [7.46, UP, -1.75]],
+  cafes: [[6.9, Y, ROW], [9.94, Y, ROW], [5.1, Y, ROW], [13.34, Y, ROW], [10.84, UP, -1.75]],
+  gardens: [[8.14, Y, ROW + 0.04], [5.67, Y, ROW + 0.04], [11.17, Y, ROW + 0.04], [13.89, Y, ROW + 0.04]],
+  // One to each stretch of quay between the jetties, long enough for the biggest.
+  boats: [[8.57, 0, 0.43], [7.33, 0, 0.43], [9.83, 0, 0.43], [6.06, 0, 0.43], [11.07, 0, 0.43], [4.82, 0, 0.43], [12.33, 0, 0.43]],
   lamps: [[9, Y, -0.13]],
   promenade: [[9, Y, 0.055]],
 }
 // What is put up on the plots of a town that comes with levels already taken, before the player has dressed any of it.
 const DRESSED: Record<LevelKind, string[]> = {
   homes: ['neomudejar', 'modernista', 'larios', 'relax', 'palacio', 'nazari', 'limonar'], cafes: ['helados', 'azotea', 'tablao', 'balneario', 'tapas'],
-  gardens: ['concepcion', 'fuente', 'pergola', 'arboreto'], boats: ['goleta', 'golondrina', 'jabega', 'fenicio', 'verbena'],
+  gardens: ['concepcion', 'fuente', 'pergola', 'arboreto'], boats: ['goleta', 'yate', 'golondrina', 'fenicio', 'verbena', 'pesquero', 'latina'],
   lamps: ['candelabro'], promenade: ['jacaranda'],
 }
 const POSTS = Array.from({ length: 11 }, (_, k) => 5 + k * 0.8)
 const STRETCHES = Array.from({ length: 9 }, (_, k) => 4.55 + k)
 const SIGHT_SPOTS: Record<string, Spot> = {
-  farola: SITE.lighthouse, atarazanas: [6.5, UP, -1.95], teatro: [8.32, UP, -1.95], malagueta: [11.8, UP, -1.98], cubo: [11.86, Y, -0.88],
+  farola: SITE.lighthouse, atarazanas: [6.5, UP, -1.95], teatro: [8.32, UP, -1.95], malagueta: [11.8, UP, -1.98], cubo: [11.93, Y, -0.88],
   catedral: [5.22, UP, -1.9], alcazaba: [9.72, UP, -1.95], gibralfaro: [13.3, UP, -2.0],
 }
 // Until a sight on the terrace is begun its ground is an olive grove: half as wide as this to either side.
@@ -153,6 +165,8 @@ class City {
   private get items(): Thing[] {
     return this.city.things
   }
+  // Where the light of La Farola burns.
+  readonly lantern = new THREE.Vector3(SITE.lighthouse[0], SITE.lighthouse[1] + 0.302 * SIGHT_SCALE.farola, SITE.lighthouse[2] - 0.012 * SIGHT_SCALE.farola)
   // Whether the port on screen has such a town.
   get here(): boolean {
     return this.game.port.city !== null
@@ -164,7 +178,8 @@ class City {
 
   // ---------------------------------------------------------------- the town itself
 
-  private count = (kind: LevelKind) => Math.min(PLOTS[kind].length, this.city.levels[kind])
+  // The harbour fills up faster than the street: it has two boats more than it has levels.
+  private count = (kind: LevelKind) => Math.min(PLOTS[kind].length, this.city.levels[kind] + (kind === 'boats' ? 2 : 0))
   private open = (kind: KindId, design: { from: number }): boolean =>
     kind === 'sights' || kind === 'cats' || design.from <= this.city.levels[kind]
 
@@ -212,10 +227,12 @@ class City {
         let done = this.models.get(key)
         if (!done) {
           detail.light = !near
+          folk.size = Math.min(1, (kind === 'sights' ? 1.6 : SCALE[kind]) / scaleOf(kind, style))
           try {
             done = this.raise(kind, style, full, extras, stage)
           } finally {
             detail.light = false
+            folk.size = 1
           }
           this.models.set(key, done)
         }
@@ -246,11 +263,15 @@ class City {
         if (lamp.span && k) g.add(lamp.span(paint, [at(k - 1), 0, 0], [at(k), 0, 0]))
       }
       const row = fuse(g)
+      const shine = gleam(row, { scale: SCALE.lamps, floor: 0 })
+      if (shine) row.add(shine)
       row.scale.setScalar(SCALE.lamps)
       return row
     }
     const done = fuse(build(kind, style, paint, extras, stage))
     done.scale.setScalar(scaleOf(kind, style))
+    const shine = gleam(done, { scale: scaleOf(kind, style) })
+    if (shine) done.add(shine)
     return done
   }
   // Stands a thing in its place, or changes it for what it looks like now.
@@ -282,10 +303,10 @@ class City {
   private carried: [number, number] = [0, 0]
   // The patch of ground under what is held: green where it can be put down.
   private patch = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }))
-  private extents = new Map<string, Ground>()
+  private extents = new Map<string, Ground & { high: number }>()
 
   // The ground a thing covers, about the point it stands at.
-  private extent(item: Thing): Ground {
+  private extent(item: Thing): Ground & { high: number } {
     const key = this.holders.get(item)?.key ?? ''
     let one = this.extents.get(key)
     if (!one) {
@@ -293,10 +314,11 @@ class City {
       const model = this.model(item).make()
       const s = scaleOf(item.kind, item.style)
       for (const mesh of model.children as THREE.Mesh[]) {
+        if (mesh.userData.gleam) continue
         mesh.geometry.computeBoundingBox()
         box.union(mesh.geometry.boundingBox!)
       }
-      one = { x0: box.min.x * s, x1: box.max.x * s, z0: box.min.z * s, z1: box.max.z * s }
+      one = { x0: box.min.x * s, x1: box.max.x * s, z0: box.min.z * s, z1: box.max.z * s, high: box.max.y * s }
       this.extents.set(key, one)
     }
     return one
@@ -403,7 +425,7 @@ class City {
     for (let again = solid.some((item) => item.at); again;) {
       again = false
       for (const other of solid) {
-        if (!other.at || !solid.some((item) => !item.at && (item.kind === 'boats') === (other.kind === 'boats') && overlap(this.covers(item, [plotOf(item)[0], plotOf(item)[2]]), this.covers(other, other.at!)))) continue
+        if (!other.at || !solid.some((item) => (!item.at || solid.indexOf(item) < solid.indexOf(other)) && item !== other && (item.kind === 'boats') === (other.kind === 'boats') && overlap(this.covers(item, [spotOf(item)[0], spotOf(item)[2]]), this.covers(other, other.at!), 0.05))) continue
         delete other.at
         this.holders.get(other)?.root.position.set(...plotOf(other))
         again = true
@@ -514,11 +536,13 @@ class City {
     if (item.kind === 'promenade') return from(8.7, Y + 0.08, z, 0.8, key)
     if (item.kind === 'cats') return from(x, y + 0.026, z, 0.2, key)
     if (item.kind === 'sights') {
-      const tall = { catedral: 1.95, gibralfaro: 1.95, malagueta: 1.7, farola: 1.25 }[item.style] ?? 1.45
+      const tall = { catedral: 1.95, gibralfaro: 1.95, malagueta: 1.7, farola: 1.75 }[item.style] ?? 1.45
       return from(x, y + tall * 0.27, z, tall, key)
     }
-    if (item.kind === 'boats') return from(x, 0.14, z, 0.74, key)
-    return from(x, y + (item.kind === 'gardens' ? 0.12 : 0.22), z, item.kind === 'gardens' ? 0.74 : 0.86, key)
+    // As near as its size allows.
+    const { high, x0, x1 } = this.extent(item)
+    const tall = Math.max(item.kind === 'homes' || item.kind === 'cafes' ? 0.8 : 0.5, high * 1.5, (x1 - x0) * 0.8)
+    return from(x, y + tall * (item.kind === 'gardens' || item.kind === 'boats' ? 0.17 : 0.26), z, tall, key)
   }
   // Where the thing stood when it was first picked up, so that the view keeps still while it is moved about.
   private home: [number, number] = [0, 0]

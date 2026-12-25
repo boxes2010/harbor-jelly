@@ -84,8 +84,9 @@ which bakes it into a few meshes; only parts that move on their own stay separat
   tiled town houses, a shrine behind its gate, cherry trees and brick warehouses; Rotterdam is brick gables,
   mills on the dike and stripes of bulbs; Los Angeles is pastel blocks, palms, the sign on the hill and the old
   liner. Write no words on anything but that sign.
-- **Far land is paper too** (`src/horizon.ts`): a mountain, a skyline or a bridge behind a famous harbour is a
-  flat cut-out in two tones of the sky above it, with white only for snow. It fades in mist and under cloud.
+- **Far land and sky are toys too** (`src/horizon.ts`, `src/models/heavens.ts`): gumdrop hills darker at the foot, little rounded
+  houses, puffed clouds, a jelly sun and a chalk moon, all solid and lit like the port, never flat cut-outs. Far things are
+  paler and simpler than near ones, with white only for snow, and fade in mist and under cloud.
 
 - **A port with an art of its own** (`src/malaga/art/`) is painted in the character of its city wherever nothing works:
   the water and all that lives in it, the quay wall, the paving, the harbour's buildings, the sun, the moon and the colours of the day.
@@ -106,11 +107,14 @@ which bakes it into a few meshes; only parts that move on their own stay separat
 - One warm sun plus a soft sky and bounce fill, all taken from the mood of the hour. The sun comes up over the
   town, passes behind the viewer and goes down over the sea, so shadows swing through the day; at night the
   moon lights the port, cooler and dimmer but still easy to read.
-- Weather is gentle and stays in the background: cut-paper clouds that drift along the top of the strip, a
+- Weather is gentle and stays in the background: puffy clouds that drift along the top of the strip, a
   greyer sky and softer shadows under cloud, thin rain that rings the water, low mist that thins with height.
-  Clouds, moon and stars are flat cut-outs pinned to the backdrop. Nothing flashes: even fireworks swell and fade over seconds.
+  Nothing flashes: a firework climbs, opens, droops and fades over some five seconds, always as a whole.
 - At dusk the lamps come up and windows light in two lots (`pane()` in `src/kit.ts`); coloured signal lamps
   always burn. Gulls fly off for the night and the jellies glow brighter.
+- After dark every lamp has a soft halo of its own colour, tall lamps throw a pool of light, ships' lamps streak the water and
+  the lighthouse sweeps its beam round (`src/gleam.ts`). The lamp stays small; only the air round it glows. Turn it down before
+  it hides what it stands on.
 - Shadows are soft and filtered. No hard shadow edges.
 - Contact shading darkens the crevices where surfaces meet (`LIGHT.contactRadius`, `LIGHT.contactStrength`).
   It only dims the sky's light, never the sun, so it stays soft. Keep it subtle: it should be missed when off,

@@ -2,9 +2,11 @@ import * as THREE from 'three/webgpu'
 import { SEABED } from '../../kit'
 import { DIG } from '../../seabed'
 import { BAY, FERIA as F, FERIA_DAY } from '../../style'
-import type { Art, Piece } from './art'
-import { cut, move, ring, star, type Inlay, type Point } from './inlay'
-import { SEAMS, WEST, skyline } from './shared'
+import { malagaLand } from '../../horizon'
+import { moonOf, sunOf } from '../../models/heavens'
+import type { Art } from './art'
+import { move, ring, star, type Inlay, type Point } from './inlay'
+import { SEAMS, WEST } from './shared'
 
 // The August fair of Málaga: everything on land that is not working gear, and the sky over it.
 
@@ -25,11 +27,6 @@ function flounce(flat: Inlay, x0: number, x1: number, top: number, drop: number,
     flat.line([[x0 + k * w, top - drop * 0.6], [x0 + k * w, top - drop + 0.008]], 0.003, trim, layer + 2)
   }
 }
-
-const spark = (n: number, r: number, color: string, x: number, y: number): Piece[] => [
-  ...Array.from({ length: n }, (_, k): Piece => [cut(move([[0.3, -0.018], [1, -0.034], [1.08, 0], [1, 0.034], [0.3, 0.018]], x, y, r, (k / n) * 6.283)), color]),
-  ...Array.from({ length: n }, (_, k): Piece => [cut(move(ring(8, 0.05), x + Math.cos(((k + 0.5) / n) * 6.283) * r * 0.8, y + Math.sin(((k + 0.5) / n) * 6.283) * r * 0.8, r)), F.white]),
-]
 
 const DRESSES = [[F.red, F.white, F.white], [F.white, F.red, F.pink], [F.pink, F.white, F.carmine], [F.sky, F.white, F.white], [F.marigold, F.white, F.red], [F.violet, F.white, F.blossom], [F.red, F.white, F.marigold]]
 
@@ -61,16 +58,9 @@ export const fair: Omit<Art, 'water' | 'bed' | 'shoals'> = {
     for (let x = WEST + 0.1, k = 0; x < 3.8; x += 0.2, k++) flat.poly(move(k % 2 ? ring(16, 0.022) : star(0, 0, 0.034, 5, 0.45, -Math.PI / 2), x, -0.163), k % 2 ? F.white : F.red, 0)
   },
   sky: {
-    sun: [
-      ...Array.from({ length: 14 }, (_, k): Piece => [cut(move(ring(14, 0.017), Math.cos((k / 14) * 6.283) * 0.053, Math.sin((k / 14) * 6.283) * 0.053)), k % 2 ? F.marigold : F.red]),
-      [cut(ring(40, 0.052)), F.marigold], [cut(ring(40, 0.043)), F.albero], [cut(ring(40, 0.03)), F.white],
-    ],
-    moon: [
-      ...Array.from({ length: 14 }, (_, k): Piece => [cut(move(ring(14, 0.015), Math.cos((k / 14) * 6.283) * 0.049, Math.sin((k / 14) * 6.283) * 0.049)), F.blossom]),
-      [cut(ring(40, 0.048)), F.white], [cut(move(ring(14, 0.007), -0.016, 0.012)), F.blossom], [cut(move(ring(14, 0.007), 0.016, 0.008)), F.blossom], [cut(move(ring(14, 0.007), 0, -0.018)), F.blossom],
-    ],
-    star: new THREE.CircleGeometry(1.1, 10),
-    bursts: [...spark(14, 0.1, F.marigold, -1.55, 0.37), ...spark(12, 0.075, F.pink, -1.28, 0.42), ...spark(14, 0.095, F.sky, 0.35, 0.38), ...spark(12, 0.08, F.lime, 0.72, 0.42), ...spark(12, 0.085, F.red, -0.42, 0.41), ...spark(14, 0.09, F.white, 1.85, 0.39)],
-    ...skyline(),
+    sun: () => sunOf(F.white, F.marigold, [F.marigold, F.red], 14),
+    moon: () => moonOf(F.white, F.blossom, F.blossom),
+    fireworks: [[F.marigold, F.white], [F.pink, F.blossom], [F.sky, F.white], [F.lime, F.marigold], [F.red, F.blossom], [F.white, F.pink]],
+    land: malagaLand,
   },
 }

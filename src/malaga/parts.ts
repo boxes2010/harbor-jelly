@@ -187,8 +187,12 @@ export function climber(w: number, h: number, x: number, z: number, bloom: strin
   g.add(bar([0, 0, 0], [0.004, h * 0.6, 0], 0.003, C.timber, 5))
   return at(g, x, y, z)
 }
+// How big people are drawn in the design being made: smaller in one that will be enlarged more than the rest.
+export const folk = { size: 1 }
 export function person(x: number, z: number, color: string, y = 0): Model {
-  return at(group(cyl(0.0075, 0.0105, 0.03, color, 0, 0.015, 0, 8), ball(0.0078, C.clay, 0, 0.037, 0)), x, y, z)
+  const one = group(cyl(0.0075, 0.0105, 0.03, color, 0, 0.015, 0, 8), ball(0.0078, C.clay, 0, 0.037, 0))
+  one.scale.setScalar(folk.size)
+  return at(group(one), x, y, z)
 }
 export function table(x: number, z: number, cloth: string = C.white, seats: string = C.signalBlue, y = 0): Model {
   const g = group(cyl(0.013, 0.013, 0.003, cloth, 0, 0.022, 0, 12), cyl(0.002, 0.004, 0.022, C.iron, 0, 0.011, 0, 6), ball(0.003, C.orange, 0.004, 0.026, 0))

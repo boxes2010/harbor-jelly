@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { dark, type Lamp } from './gleam'
 import { C, FINISH, FORM } from './style'
 
 // One unit is about 32 metres: a box is 0.08 high, a storey about 0.1, a car 0.135 long, someone out walking 0.055.
@@ -33,6 +33,44 @@ LIVERIES.push(C.steel, C.mint, C.signalYellow, C.rubber)
 export const WARES_FROM = LIVERIES.length
 LIVERIES.push(C.wrasse, C.brick, C.white, C.paleBlue, C.coral, C.jellyGlow, C.ochre, C.maroon)
 
+// Every rounded box is one shape with its corners pushed further apart, so the shape is worked out once for each roundness:
+// for every corner, which of the box's eight it belongs to and which way it faces.
+const roundings = new Map<number, { side: Float32Array; facing: Float32Array; index: THREE.BufferAttribute }>()
+function rounding(segments: number): { side: Float32Array; facing: Float32Array; index: THREE.BufferAttribute } {
+  const known = roundings.get(segments)
+  if (known) return known
+  const { position } = new RoundedBoxGeometry(4, 4, 4, segments, 1).attributes
+  const seen = new Map<string, number>()
+  const side: number[] = []
+  const facing: number[] = []
+  const index: number[] = []
+  for (let i = 0; i < position.count; i++) {
+    const at = [position.getX(i), position.getY(i), position.getZ(i)]
+    const key = at.map((x) => x.toFixed(4)).join()
+    if (!seen.has(key)) {
+      seen.set(key, side.length / 3)
+      side.push(...at.map(Math.sign))
+      facing.push(...at.map((x) => x - Math.sign(x)))
+    }
+    index.push(seen.get(key)!)
+  }
+  const made = { side: new Float32Array(side), facing: new Float32Array(facing), index: new THREE.BufferAttribute(new Uint16Array(index), 1) }
+  roundings.set(segments, made)
+  return made
+}
+function rounded(w: number, h: number, d: number, segments: number, radius: number): THREE.BufferGeometry {
+  const { side, facing, index } = rounding(segments)
+  const r = Math.min(w / 2, h / 2, d / 2, radius)
+  const reach = [w / 2 - r, h / 2 - r, d / 2 - r]
+  const place = new Float32Array(side.length)
+  for (let i = 0; i < place.length; i++) place[i] = side[i] * reach[i % 3] + facing[i] * r
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(place, 3))
+  geometry.setAttribute('normal', new THREE.BufferAttribute(facing.slice(), 3))
+  geometry.setIndex(index.clone())
+  return geometry
+}
+
 export const BOX_GEO = new RoundedBoxGeometry(BOX.l, BOX.h, BOX.w, FORM.cornerSegments, 0.012)
 
 const materials = new Map<string, THREE.MeshStandardMaterial>()
@@ -57,12 +95,16 @@ const windows = [0, 1].map(() => new THREE.MeshStandardMaterial({
   color: C.glass, emissive: C.windowGlow, emissiveIntensity: 0, roughness: FINISH.matte,
 }))
 
+// Every glowing material, with its colour: `fuse()` notes down where its lamps are, for the glow round them (`gleam.ts`).
+const glowing = new WeakMap<THREE.Material, string>()
+
 export function glow(color: string, intensity = 1.5): THREE.MeshStandardMaterial {
   const key = `glow|${color}|${intensity}`
   let m = materials.get(key)
   if (!m) {
     m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity })
     materials.set(key, m)
+    glowing.set(m, color)
     if (color === C.lampWarm || color === C.lampWhite) lighting.push({ material: m, full: intensity })
   }
   return m
@@ -70,7 +112,7 @@ export function glow(color: string, intensity = 1.5): THREE.MeshStandardMaterial
 
 // A window that is lit at night. `late` ones come on after the rest.
 export function pane(w: number, h: number, d: number, x = 0, y = 0, z = 0, late = false): THREE.Mesh {
-  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 1, Math.min(w, h, d) * 0.22), windows[late ? 1 : 0])
+  const mesh = new THREE.Mesh(rounded(w, h, d, 1, Math.min(w, h, d) * 0.22), windows[late ? 1 : 0])
   mesh.receiveShadow = true
   mesh.position.set(x, y, z)
   return mesh
@@ -78,6 +120,7 @@ export function pane(w: number, h: number, d: number, x = 0, y = 0, z = 0, late 
 
 // How dark it is, from 0 by day to 1 at night: sets every lamp and lit window.
 export function nightfall(night: number): void {
+  dark.value = smooth((night - 0.3) / 0.5)
   for (const { material, full } of lighting) material.emissiveIntensity = full * (0.45 + 0.75 * night)
   windows[0].emissiveIntensity = 1.3 * smooth((night - 0.25) / 0.3)
   windows[1].emissiveIntensity = 1.3 * smooth((night - 0.5) / 0.3)
@@ -101,7 +144,7 @@ export function rbox(
   x = 0, y = 0, z = 0, radius?: number,
 ): THREE.Mesh {
   const r = radius ?? Math.min(w, h, d) * FORM.cornerRatio
-  const mesh = lit(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, FORM.cornerSegments, r), mat(color)))
+  const mesh = lit(new THREE.Mesh(rounded(w, h, d, FORM.cornerSegments, r), mat(color)))
   mesh.position.set(x, y, z)
   return mesh
 }
@@ -109,7 +152,7 @@ export function rbox(
 // A small rounded box for details a few pixels across: the same soft corners with far fewer faces.
 export function chip(w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0): THREE.Mesh {
   const r = Math.min(w, h, d) * 0.22
-  const mesh = lit(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 1, r), mat(color)))
+  const mesh = lit(new THREE.Mesh(rounded(w, h, d, 1, r), mat(color)))
   mesh.position.set(x, y, z)
   return mesh
 }
@@ -178,47 +221,102 @@ export function prism(points: [number, number][], depth: number, color: string, 
 
 const paints = new Map<string, THREE.MeshStandardMaterial>()
 
+// Writes many shapes, each set down by its matrix, straight into one geometry. A port has tens of thousands of parts when it
+// opens, so none is copied on the way. Corners stay shared: a smooth shape costs one vertex a corner and not one a triangle.
+function joined(parts: { shape: THREE.BufferGeometry; into: THREE.Matrix4; paint: THREE.Color | null }[], colored: boolean): THREE.BufferGeometry {
+  let corners = 0
+  let turns = 0
+  for (const { shape } of parts) {
+    if (!shape.attributes.normal) shape.computeVertexNormals()
+    corners += shape.attributes.position.count
+    turns += shape.index?.count ?? shape.attributes.position.count
+  }
+  const place = new Float32Array(corners * 3)
+  const facing = new Float32Array(corners * 3)
+  const tint = colored ? new Float32Array(corners * 3) : null
+  const index = corners > 65535 ? new Uint32Array(turns) : new Uint16Array(turns)
+  const turned = new THREE.Matrix3()
+  let v = 0
+  let t = 0
+  for (const { shape, into, paint } of parts) {
+    const { position, normal, color } = shape.attributes as Record<string, THREE.BufferAttribute>
+    const [m, n] = [into.elements, turned.getNormalMatrix(into).elements]
+    const [p, q] = [position.array, normal.array]
+    for (let i = 0; i < position.count; i++) {
+      const [k, o] = [i * 3, (v + i) * 3]
+      const [x, y, z] = [p[k], p[k + 1], p[k + 2]]
+      place[o] = m[0] * x + m[4] * y + m[8] * z + m[12]
+      place[o + 1] = m[1] * x + m[5] * y + m[9] * z + m[13]
+      place[o + 2] = m[2] * x + m[6] * y + m[10] * z + m[14]
+      const [a, b, c] = [q[k], q[k + 1], q[k + 2]]
+      const [nx, ny, nz] = [n[0] * a + n[3] * b + n[6] * c, n[1] * a + n[4] * b + n[7] * c, n[2] * a + n[5] * b + n[8] * c]
+      const size = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
+      facing[o] = nx / size
+      facing[o + 1] = ny / size
+      facing[o + 2] = nz / size
+      if (!tint) continue
+      tint[o] = paint ? paint.r : color.getX(i)
+      tint[o + 1] = paint ? paint.g : color.getY(i)
+      tint[o + 2] = paint ? paint.b : color.getZ(i)
+    }
+    const order = shape.index?.array
+    const count = shape.index?.count ?? position.count
+    for (let i = 0; i < count; i++) index[t + i] = v + (order ? order[i] : i)
+    v += position.count
+    t += count
+  }
+  const whole = new THREE.BufferGeometry()
+  whole.setAttribute('position', new THREE.BufferAttribute(place, 3))
+  whole.setAttribute('normal', new THREE.BufferAttribute(facing, 3))
+  if (tint) whole.setAttribute('color', new THREE.BufferAttribute(tint, 3))
+  whole.setIndex(new THREE.BufferAttribute(index, 1))
+  return whole
+}
+
 // Bakes a finished model that has no moving parts into a handful of meshes: every plainly painted part becomes
 // one mesh coloured by its vertices, and the parts sharing any other material become one mesh each.
 // The detail then costs a few draw calls however many pieces went into it. Fused models can be fused again.
 export function fuse(source: THREE.Object3D): THREE.Group {
   source.updateMatrixWorld(true)
   const toLocal = source.matrixWorld.clone().invert()
-  const lots = new Map<THREE.Material, { parts: THREE.BufferGeometry[]; shadow: boolean; creased: boolean }>()
-  const color = new THREE.Color()
+  interface Part { shape: THREE.BufferGeometry; into: THREE.Matrix4; paint: THREE.Color | null }
+  const lots = new Map<THREE.Material, { parts: Part[]; shadow: boolean; creased: boolean; lamps: Lamp[] }>()
   source.traverse((object) => {
     const mesh = object as THREE.Mesh
-    if (!mesh.isMesh || (object as THREE.InstancedMesh).isInstancedMesh || Array.isArray(mesh.material)) return
+    if (!mesh.isMesh || mesh.userData.gleam || (object as THREE.InstancedMesh).isInstancedMesh || Array.isArray(mesh.material)) return
     const material = mesh.material as THREE.MeshStandardMaterial
-    // Corners stay shared, so a smooth shape costs one vertex a corner and not one a triangle.
-    const part = mesh.geometry.clone()
-    if (!part.index) part.setIndex([...Array(part.attributes.position.count).keys()])
-    part.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toLocal, mesh.matrixWorld))
-    for (const name of Object.keys(part.attributes)) {
-      if (name !== 'position' && name !== 'normal' && !(name === 'color' && material.vertexColors)) part.deleteAttribute(name)
-    }
+    const into = new THREE.Matrix4().multiplyMatrices(toLocal, mesh.matrixWorld)
     let target: THREE.Material = material
-    if (plain.has(material)) {
-      color.copy(material.color)
-      const colors = new Float32Array(part.attributes.position.count * 3)
-      for (let i = 0; i < colors.length; i += 3) colors.set([color.r, color.g, color.b], i)
-      part.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    const painted = plain.has(material)
+    if (painted) {
       const key = `${material.roughness}|${mesh.castShadow}`
       if (!paints.has(key)) paints.set(key, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: material.roughness }))
       target = paints.get(key)!
     }
-    if (!lots.has(target)) lots.set(target, { parts: [], shadow: mesh.castShadow, creased: false })
+    if (!lots.has(target)) lots.set(target, { parts: [], shadow: mesh.castShadow, creased: false, lamps: [] })
     const lot = lots.get(target)!
-    lot.parts.push(part)
+    lot.parts.push({ shape: mesh.geometry, into, paint: painted ? material.color : null })
+    const burns = glowing.get(material)
+    if (burns) {
+      const size = into.getMaxScaleOnAxis()
+      const known = mesh.userData.lamps as Lamp[] | undefined
+      if (known) for (const [x, y, z, r] of known) lot.lamps.push([...new THREE.Vector3(x, y, z).applyMatrix4(into).toArray(), r * size, burns] as Lamp)
+      else {
+        const { center, radius } = new THREE.Box3().setFromBufferAttribute(mesh.geometry.attributes.position as THREE.BufferAttribute).applyMatrix4(into).getBoundingSphere(new THREE.Sphere())
+        // A ball's box has corners well outside it.
+        lot.lamps.push([center.x, center.y, center.z, radius / Math.sqrt(3), burns])
+      }
+    }
     lot.creased ||= mesh.geometry.type === 'ExtrudeGeometry' || mesh.geometry.userData.creased === true
   })
   const fused = new THREE.Group()
   for (const [material, lot] of lots) {
-    const mesh = new THREE.Mesh(mergeGeometries(lot.parts), material)
+    const mesh = new THREE.Mesh(joined(lot.parts, (material as THREE.MeshStandardMaterial).vertexColors), material)
     // Hard edges from extruded parts: an outline drawn round this mesh has to smooth them first.
     mesh.geometry.userData.creased = lot.creased
     mesh.castShadow = lot.shadow
     mesh.receiveShadow = true
+    if (lot.lamps.length) mesh.userData.lamps = lot.lamps
     fused.add(mesh)
   }
   fused.position.copy(source.position)

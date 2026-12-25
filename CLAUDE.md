@@ -82,6 +82,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   (`Thing`) is the player's to dress, free and as often as they like, in any style, colour and extra that is open. Lamps and
   promenade are one choice for the whole city. The eight sights (`SIGHTS`) are dear, wait for a rank, take three stages and
   each have a boost no other port has; they are the last thing a port finishes. Nothing here waits on time.
+  There are two boats more in the harbour than the Boats level, up to seven.
   Every job and boost on a card is real: `Port.vigour`, `errands`, `callers`, `thrift`, `pardon`, `ovation`, `share`, `boost`
   and the theatre's third choices in `events.ts`. Never write a boost on a card that the simulation does not keep;
   `test/city.test.ts` holds each to its words. The prices of the sights are not yet measured against a full port's takings.
@@ -220,7 +221,8 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `src/sim/` is the game: `terminal.ts` runs one port, `game.ts` holds the company's money and a `Port` for each terminal (cash, permits, levels, contracts, reliability, record) plus the save, `events.ts` the rare decisions, plus `ship.ts` (seven size classes from `layout.ts`, `SIZES`; ask `afloat` and `deepest` which a channel takes), `crane.ts` (quay cranes), `gantry.ts` (yard cranes, one lift at a time per block), `vehicles.ts`, `yard.ts`.
 - Everything is to one scale: a unit is about 32 metres, so a box is 0.08 high, a storey about 0.1, a car 0.135 long and
   someone walking 0.055. The designs in `town.ts`, `goods.ts` and `src/malaga/` are drawn smaller and enlarged as they are set
-  down (`GROWN`, `SCALE`, `SIGHT_SCALE`), sights far more than houses. Check anything new against a box on a truck.
+  down (`GROWN`, `SCALE`, `SIGHT_SCALE`, and `SIZES` in `city.ts` for each design in Málaga), sights far more than houses. No home
+  there may be wider than 0.62 nor a boat longer than 1.1, which is what the plots hold. Check anything new against a box on a truck.
 - A small ship is still long enough for the cranes a berth has: with feeders a bay shorter than they are, a middling port
   earned an eighth less, because only one crane at a time could reach her. Measure before shortening a class.
 - A ship on her way out gathers speed by where she is (`CLEAR` in `ship.ts`), not by how far the port goes on after the
@@ -270,11 +272,12 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `src/models/` is what things look like, kept apart from how they behave: `ships.ts` (hull, house and gear for
   each design of each class), `cranes.ts` (quay crane generations, yard crane tiers, trolley and spreader),
   `vehicles.ts` (tractors, trucks, gate booth, docker, tug), `vessels.ts` (the craft that come to the other
-  yards, and what stands on each of those yards), `town.ts` (the town for each look, made once as `lot`s that
+  yards, and what stands on each of those yards), `mill.ts` (the old brick works by the gate, in every port), `town.ts` (the town for each look, made once as `lot`s that
   `Town.grow` joins up as far as the port's levels go), `goods.ts` (the goods yard, put up by the same `Town`), `landmarks.ts` (what the
   famous harbours are known by), `signals.ts` (the storm mast, the tide pole and the flags of a rush job), `smoke.ts`.
   Each builder makes its model once, runs it through `fuse()` in `src/kit.ts` and hands out clones, so detail
-  costs a few draw calls. Anything that moves on its own (boom, trolley, radar, windmill sails) is a separate part.
+  costs a few draw calls. A port opens with tens of thousands of parts, so `rounded()` and `joined()` in `kit.ts` are kept
+  fast on purpose: they took opening Málaga from ten seconds to three. Anything that moves on its own (boom, trolley, radar, windmill sails) is a separate part.
 - Sizes the simulation depends on are exported next to the model (`QUAY_CRANE`, `YARD_CRANE`, `bayXs`). A ship's
   bays are not evenly spaced in every design, so always ask `Ship.colX`.
 - A model may show state but never invent it: the boom lifts when the berth is empty, the tier of a tractor or
@@ -294,10 +297,16 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `src/sky.ts` is the backdrop and the light: the hour (a day is 24 minutes of game time), the weather over each
   port (`forecast`, which follows from the time alone and is only scenery), clouds, moon, stars, rain and mist.
   A storm is the one kind of weather the game itself causes. The moods of the day are `MOODS` in `src/style.ts`.
-  `src/horizon.ts` holds the far land behind each famous harbour, as outlines the sky cuts from paper.
+  `src/horizon.ts` holds the far land behind every look and `src/models/heavens.ts` the sun, moon, clouds, stars and fireworks: all
+  solid toys, lit like the rest, which `hang()` turns to face the viewer. A firework is one `Shell` with a clock of its own that
+  climbs, opens, droops and fades as a whole, keeping clear of the moon.
+- `src/gleam.ts` is what light does after dark: a halo round each lamp, a pool of light on the ground, streaks on the water beside a
+  ship, and the turning beam of a lighthouse (`Beam`). `fuse()` notes down every `bulb()` it bakes, so `gleam(model)` on a
+  fused model is all a new one needs. It is laid over the picture and lights nothing. Lamps close together share their light,
+  or a string of them would burn white.
 - `src/malaga/art/` is the look of everything at Málaga that is not a ship or working gear. An `Art` (`art.ts`) holds it all: the
   colour of the water, the day's moods, the colours of the ground and the harbour's own buildings (`skin`), the quay wall, the apron,
-  the sea floor, the fish, and the sun, moon, stars, fireworks and skyline. `artOf(port)` gives a port its art or null for the
+  the sea floor, the fish, and the sun, moon, fireworks and far land. `artOf(port)` gives a port its art or null for the
   common look; `sea.ts` is the living bay and `fair.ts` the August fair. Another port gets one by adding it there, except that
   `sky.ts` so far builds only Málaga's. Flat work goes in an `Inlay`, one mesh however many shapes it has. Give each port
   its own art, but ships, cranes, vehicles, boxes and road markings stay the same everywhere.

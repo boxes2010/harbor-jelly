@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu'
+import { gleam } from '../gleam'
 import { QUAY_TOP, SEABED, bar, bulb, chip, cone, cyl, fuse, hull, pane, prism, rbox, slab, torus } from '../kit'
 import type { VesselId, Works } from '../sim/game'
 import { CLASSES } from '../sim/layout'
@@ -130,6 +131,8 @@ export function vesselBody(id: VesselId, name: string, paint: { line: THREE.Mate
     const g = new THREE.Group()
     const stack = BUILDERS[id](g)
     const body = fuse(g)
+    const shine = gleam(body)
+    if (shine) body.add(shine)
     body.userData.stack = stack
     protos.set(id, body)
   }

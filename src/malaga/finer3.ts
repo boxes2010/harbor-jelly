@@ -688,11 +688,6 @@ export const SIGHTS2: Record<string, Redone> = {
           const v = way.getPoint(t)
           g.add(folk(v.x, v.z, c, high(v.x, v.z) + 0.003, 0.5))
         }
-        // Fireworks over the fair in August: trails that bend and end in sparks.
-        for (const [x, y, r, c, d] of [[-0.12, 0.36, 0.044, C.lampRed, C.lampWarm], [0.13, 0.385, 0.052, C.lampAmber, C.lampWhite], [-0.012, 0.425, 0.036, C.lampGreen, C.lampWhite]] as const) for (let k = 0; k < 18; k++) {
-          const a = (k / 18) * TAU
-          for (const [j, s] of [0.35, 0.55, 0.74, 0.9, 1].entries()) g.add(bulb(0.0011 + j * 0.0004, j > 3 ? d : c, x + Math.cos(a) * r * s, y + Math.sin(a) * r * s - s * s * r * 0.2, -0.05 + Math.sin(k * 2.4) * 0.012 * s, 1.8))
-        }
       }
       return g
     },

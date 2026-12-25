@@ -330,7 +330,12 @@ function scenery(dt: number): void {
   town.update(dt)
   city.update(dt, (x, z) => here.water.height(x, z))
   // The plain lighthouse stands until the town has its own.
-  if (town.light) town.light.visible = town.lamp.visible = !city.has('farola')
+  if (town.light) {
+    const own = city.has('farola')
+    town.light.visible = town.lamp.visible = !own
+    town.beam.group.position.copy(own ? city.lantern : town.lamp.position)
+  }
+  town.beam.update(dt)
   town.lamp.rotation.y += dt * 0.9
   for (const spinner of town.spinners) spinner.object.rotation.z += dt * spinner.speed
   for (const f of [...here.harbor.floaters, ...town.floaters]) {

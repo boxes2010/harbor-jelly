@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu'
+import { gleam } from '../gleam'
 import { ball, bar, bulb, chip, cyl, fuse, hull, pane, prism, rbox, torus } from '../kit'
 import { C } from '../style'
 
@@ -213,6 +214,8 @@ export function tug(): THREE.Group {
       g.add(fender)
     }
     tugModel = fuse(g)
+    const shine = gleam(tugModel)
+    if (shine) tugModel.add(shine)
   }
   return tugModel.clone(true)
 }
@@ -261,6 +264,8 @@ export function dredger(): THREE.Group {
       g.add(rbox(0.022, 0.085, 0.022, C.signalYellow, x, 0.12, -0.085, 0.006), rbox(0.022, 0.02, 0.06, C.signalYellow, x, 0.158, -0.105, 0.006))
     }
     dredgerModel = fuse(g)
+    const shine = gleam(dredgerModel)
+    if (shine) dredgerModel.add(shine)
     const spoil = rbox(0.4, 0.05, 0.115, C.sand, -0.04, 0.115, 0, 0.012)
     spoil.name = 'spoil'
     dredgerModel.add(spoil)

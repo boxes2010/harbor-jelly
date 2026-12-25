@@ -1,6 +1,6 @@
 // Gardens, boats, lamps and promenades drawn again in more detail.
 import * as THREE from 'three/webgpu'
-import { ball, bar, bulb, chip, glow, rand, rbox } from '../kit'
+import { ball, bar, bulb, chip, glow, pane, rand, rbox } from '../kit'
 import { C } from '../style'
 import type { Design } from './homes'
 import {
@@ -313,6 +313,62 @@ const boats: Record<string, Redone> = {
       // On deck: a boat, hatches, the wheel, sailors.
       g.add(at(plate(curve([[-0.016, 0], [-0.006, 0.0062], [0.008, 0.006], [0.017, 0], [0.008, -0.006], [-0.006, -0.0062]], 22), 0.006, C.white), 0.036, 0.044, 0), bit(0.018, 0.004, 0.014, C.timberDark, -0.055, 0.042, 0), hoop(0.0055, 0.0009, C.ochre, -0.112, 0.0815, 0.0), at(person(0, 0, C.navy), -0.128, 0.072, 0.008, 0, 0.62), at(person(0, 0, C.white), 0.062, 0.04, 0.016, 0, 0.62), at(person(0, 0, C.white), -0.05, 0.04, 0.018, 0, 0.62), tube([[0.17, 0.052, 0.014], [0.172, 0.036, 0.015]], 0.0009, C.iron, 2, 4), tube([[0.166, 0.038, 0.0155], [0.169, 0.034, 0.0155], [0.172, 0.033, 0.0155], [0.175, 0.034, 0.0155], [0.178, 0.038, 0.0155]], 0.001, C.iron, 8, 5))
       return g
+    },
+  },
+  yate: {
+    note: 'Three decks, a pool, a helipad and somewhere to keep the smaller boat.',
+    build: (p) => {
+      const g = body({ w: 0.34, h: 0.05, d: 0.1, flat: true })
+      const high = (u: number) => 0.027 + Math.max(0, u - 0.3) ** 1.6 * 0.024
+      const { g: h, edge } = shell({ l: 0.32, b: 0.088, high, deep: 0.014, rake: 0.03, stern: 0.84, full: 0.42, bands: [[0, 0.3, p.roof], [0.3, 0.36, C.white], [0.36, 0.94, p.wall], [0.94, 1, C.white]], deck: C.ochre, deckAt: 0.96 })
+      g.add(h)
+      // A long dark window and a row of portholes in the side; the swimming step and a tender behind.
+      for (const s of [-1, 1]) {
+        for (let k = 0; k < 9; k++) {
+          const [x, y, z] = edge(0.3 + k * 0.045, s, 0.0006, 0.72)
+          g.add(at(pane(0.0085, 0.0042, 0.0016, 0, 0, 0, k % 2 === 0), x, y, z))
+        }
+        for (let k = 0; k < 6; k++) {
+          const [x, y, z] = edge(0.08 + k * 0.034, s, 0.0006, 0.7)
+          g.add(disc(0.0019, 0.0016, C.white, x, y, z, 12), at(pane(0.0022, 0.0022, 0.002, 0, 0, 0), x, y, z + s * 0.0004))
+        }
+      }
+      g.add(rbox(0.022, 0.0036, 0.062, C.ochre, -0.166, 0.0035, 0, 0.0014), rbox(0.022, 0.003, 0.064, C.white, -0.166, 0.0008, 0, 0.0012))
+      // A deck of the house: walls of glass between a white floor and a white roof that flies out aft on two struts.
+      const storey = (x0: number, x1: number, wide: number, y: number, tall: number, over: number, late: boolean): void => {
+        const line = (grow: number, back: number): P2[] => curve([[x0 - back, -wide / 2 - grow], [x0 - back, wide / 2 + grow], [(x0 + x1) / 2, wide / 2 + grow], [x1 - 0.022 + grow, wide * 0.36 + grow], [x1 + grow, 0], [x1 - 0.022 + grow, -wide * 0.36 - grow], [(x0 + x1) / 2, -wide / 2 - grow]], 44)
+        g.add(plate(line(-0.0012, 0), tall, C.glass, y), plate(line(0, 0), tall * 0.26, p.trim, y), plate(line(0.003, over), 0.0042, p.trim, y + tall))
+        for (const s of [-1, 1]) {
+          for (let k = 0; k < Math.round((x1 - x0) / 0.016) - 1; k++) g.add(at(pane(0.0112, tall * 0.5, 0.0014, 0, 0, 0, late), x0 + 0.009 + k * 0.016, y + tall * 0.58, s * (wide / 2 - 0.0003)))
+          g.add(bar([x0 - over + 0.004, y, s * (wide / 2 - 0.002)], [x0 - over + 0.012, y + tall, s * (wide / 2 - 0.002)], 0.0013, p.trim, 6))
+          for (let k = 0; k < 4; k++) g.add(bulb(0.0011, C.lampWarm, x0 - over + 0.006 + k * 0.007, y + tall - 0.0008, s * wide * 0.3, 1.6))
+        }
+      }
+      const D1 = 0.0295
+      storey(-0.086, 0.082, 0.07, D1, 0.0165, 0.034, false)
+      const D2 = D1 + 0.0207
+      storey(-0.07, 0.05, 0.058, D2, 0.0145, 0.034, true)
+      const D3 = D2 + 0.0187
+      storey(-0.034, 0.016, 0.042, D3, 0.012, 0.018, false)
+      const D4 = D3 + 0.0162
+      const deckRail = (y: number, from: number, to: number, wide: number) => g.add(rail(curve([[from, -wide / 2], [from, wide / 2], [(from + to) / 2, wide / 2], [to, wide * 0.34], [to + 0.01, 0], [to, -wide * 0.34], [(from + to) / 2, -wide / 2]], 40), y, 0.0072, C.steel, true, 1, 0.0005, 1))
+      deckRail(D2, -0.118, 0.078, 0.074)
+      deckRail(D3, -0.102, 0.046, 0.062)
+      // Forward: the helipad, with its ring and letter, and a rail round the bow.
+      const PAD = 0.0385
+      g.add(at(made(new THREE.CylinderGeometry(0.0245, 0.0245, 0.0028, 32), C.slate), 0.108, PAD, 0), hoop(0.0195, 0.0009, C.signalYellow, 0.108, PAD + 0.0016, 0, true, 32), bit(0.0026, 0.0008, 0.0165, C.white, 0.1025, PAD + 0.0018, 0), bit(0.0026, 0.0008, 0.0165, C.white, 0.1135, PAD + 0.0018, 0), bit(0.009, 0.0008, 0.0026, C.white, 0.108, PAD + 0.0018, 0))
+      for (let k = 0; k < 8; k++) g.add(bulb(0.0009, C.lampGreen, 0.108 + Math.cos((k / 8) * TAU) * 0.0232, PAD + 0.0022, Math.sin((k / 8) * TAU) * 0.0232, 1.8))
+      for (const s of [-1, 1]) g.add(tube([...Array(9)].map((_, k): P3 => { const [x, y, z] = edge(0.7 + k * 0.036, s, -0.001); return [x, y + 0.008, z] }), 0.0006, C.steel, 24, 4), ...[...Array(7)].map((_, k) => { const [x, y, z] = edge(0.71 + k * 0.045, s, -0.001); return bar([x, y, z], [x, y + 0.008, z], 0.0005, C.steel, 4) }))
+      // Aft: a pool let into the deck, sunbeds, a table laid for eight, and the tender on its cradle.
+      g.add(rbox(0.03, 0.003, 0.034, C.white, -0.132, D1 + 0.001, 0, 0.0012), rbox(0.025, 0.002, 0.029, C.waterBody, -0.132, D1 + 0.0024, 0, 0.0008))
+      for (const z of [-0.026, 0.026]) for (const x of [-0.142, -0.128]) g.add(bit(0.0105, 0.0022, 0.0056, C.white, x, D1 + 0.0018, z), at(spin(bit(0.0045, 0.0018, 0.0056, p.trim === C.white ? C.signalBlue : p.trim), 0, 0, -0.7), x + 0.0062, D1 + 0.0036, z))
+      g.add(rbox(0.018, 0.0016, 0.01, C.timber, -0.088, D2 + 0.0065, 0, 0.0005), bar([-0.088, D2, 0], [-0.088, D2 + 0.006, 0], 0.0012, C.steel, 6))
+      for (let k = 0; k < 4; k++) for (const s of [-1, 1]) g.add(bit(0.003, 0.0042, 0.003, C.cream, -0.0945 + k * 0.0044, D2 + 0.002, s * 0.0085))
+      g.add(at(plate(curve([[-0.012, 0], [-0.0085, 0.0045], [0.006, 0.0042], [0.013, 0], [0.006, -0.0042], [-0.0085, -0.0045]], 20), 0.0044, C.signalRed), -0.062, D3 + 0.001, 0.011), bit(0.012, 0.0014, 0.0052, C.white, -0.062, D3 + 0.0056, 0.011))
+      // On top: a mast raked back, with radar bars, two white domes and a flag aft.
+      g.add(at(spin(rbox(0.012, 0.026, 0.0085, p.trim, 0, 0.012, 0, 0.002), 0, 0, 0.42), -0.012, D4, 0), bit(0.004, 0.0016, 0.03, p.trim, -0.02, D4 + 0.019, 0), bit(0.0024, 0.0016, 0.019, C.steel, -0.013, D4 + 0.0145, 0), ball(0.0046, C.white, -0.02, D4 + 0.0225, 0.0115), ball(0.0046, C.white, -0.02, D4 + 0.0225, -0.0115), bar([-0.022, D4 + 0.02, 0], [-0.026, D4 + 0.04, 0], 0.0007, C.steel, 5), bulb(0.0013, C.lampWhite, -0.026, D4 + 0.041, 0, 2))
+      g.add(bulb(0.0013, C.lampRed, 0.044, D2 + 0.0115, -0.0225, 2), bulb(0.0013, C.lampGreen, 0.044, D2 + 0.0115, 0.0225, 2), flag(-0.156, D1, 0, 0.026, 0.017, C.signalRed, C.signalYellow))
+      return g.add(at(person(0, 0, C.coral), -0.112, D1, 0.012, 0, 0.7), at(person(0, 0, C.white), -0.106, D1, -0.008, 0, 0.7), at(person(0, 0, C.navy), -0.05, D3, -0.012, 0, 0.7), at(person(0, 0, C.signalYellow), 0.074, D1 + 0.006, 0.02, 0, 0.7)) as Model
     },
   },
   fenicio: {

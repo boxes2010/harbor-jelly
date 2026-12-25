@@ -1,18 +1,15 @@
 import * as THREE from 'three/webgpu'
-import { fog, instanceIndex, mix, positionGeometry, positionWorld, screenUV, smoothstep, time, uniform, userData, varying, vertexColor } from 'three/tsl'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { attribute, color, float, fog, instanceIndex, mix, normalView, positionLocal, positionViewDirection, positionWorld, screenUV, smoothstep, time, uniform, userData, varying, vec3, vertexColor } from 'three/tsl'
+import { AIR } from './gleam'
 import { HORIZONS } from './horizon'
 import { BLOCK, QUAY_Z, TOWN_Z0, nightfall, rand, smooth } from './kit'
 import { artOf, type Art } from './malaga/art'
-import type { Piece } from './malaga/art/art'
 import { nightnet, sunnet } from './malaga/art/inlay'
+import { bake, burst, cloud, moonOf, rocket, starShape, sunOf } from './models/heavens'
 import { hourAt } from './sim/clock'
 import type { Look } from './sim/game'
 import { C, LIGHT, MOODS, type Mood } from './style'
 import type { Water } from './water'
-
-// Things with no body (the backdrop, rain) are drawn on this layer, which contact shading leaves out.
-export const AIR = 1
 
 // How long one kind of weather holds.
 const SPELL = 300
@@ -80,22 +77,13 @@ const tonesOf = (pick: (tone: Tone) => THREE.Color): Tones =>
 const toned = (moods: Mood[]) => moods.map((mood) => ({ ...mood, tones: tonesOf((tone) => new THREE.Color(mood[tone])) }))
 const MOODS_EVERYWHERE = toned(MOODS)
 
-// Shapes in colours of their own as one sheet, each a hair in front of the last.
-function collage(pieces: Piece[], step = 0.0002): THREE.BufferGeometry {
-  const color = new THREE.Color()
-  return mergeGeometries(pieces.map(([shape, tone], k) => {
-    const part = shape.clone().translate(0, 0, k * step)
-    color.set(tone)
-    part.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: part.attributes.position.count }, () => [color.r, color.g, color.b]).flat(), 3))
-    return part
-  }))
-}
-
 const RAIN = { drops: 520, top: 1.7, fall: 2.1 }
 // Cloud belt and star field, in strip heights: wide enough for a very wide screen.
 const BELT = 16
 const CLOUDS = 18
 const STARS = 170
+const BIG_STARS = 26
+const SHELLS = 4
 const BACK = 150
 // The height of the port the close view shows, which the horizon cut-outs are drawn against.
 const CLOSE_VIEW = 1.95
@@ -104,20 +92,12 @@ const BACK_EDGE = 0.456
 // How far to either side the shadow map reaches in the close views. With the whole port shown it takes in all of it.
 const NEAR_SHADOW = 11
 
-// A cloud cut from paper: a flat-bottomed pill with a few bumps on top.
-function puff(random: () => number): THREE.BufferGeometry {
-  const w = 0.16 + random() * 0.2
-  const h = 0.03 + random() * 0.012
-  const parts: THREE.BufferGeometry[] = [new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0)]
-  for (const end of [-w / 2, w / 2]) parts.push(new THREE.CircleGeometry(h / 2, 16).translate(end, h / 2, 0))
-  const bumps = 2 + Math.floor(random() * 3)
-  for (let i = 0; i < bumps; i++) {
-    const r = h * (0.7 + random() * 0.5)
-    const x = ((i + 0.5) / bumps - 0.5) * w * 0.8 + (random() - 0.5) * w * 0.1
-    parts.push(new THREE.CircleGeometry(r, 24).translate(x, Math.max(r, h * 0.8), 0))
-  }
-  return mergeGeometries(parts)
-}
+// How far back each thing in the sky hangs, in strip heights. The land comes first.
+const DEPTH = { cloud: 0.62, burst: 0.8, sun: 0.86, halo: 0.95, stars: 1 }
+// The camera looks down on the port by this much, and so on the land behind it.
+const TILT = THREE.MathUtils.degToRad(24)
+// How high on the strip the land has its feet.
+const SHORE = 0.2
 
 interface Cloud {
   mesh: THREE.Mesh
@@ -127,10 +107,13 @@ interface Cloud {
   // The cloud cover at which this one appears, and how strongly it stands out once it has.
   from: number
   weight: number
-  // The shapes it has here and under a sky with an art of its own.
-  plain: THREE.BufferGeometry
-  cut?: THREE.BufferGeometry
 }
+// The sun and moon over a port, and what goes off over it at night.
+interface Lights { sun: THREE.Mesh; moon: THREE.Mesh; shells: Shell[] }
+// One firework after another out of the same tube: where the present one goes off, how big it gets and when it was lit.
+interface Shell { heads: THREE.Mesh[]; rocket: THREE.Mesh; lit: number; wait: number; x: number; y: number; size: number; head: number }
+// How long a firework climbs, stays open and takes to fade, in seconds.
+const FLIGHT = { climb: 1.3, open: 1.1, fade: 2.2 }
 
 // The backdrop behind the diorama and the light that goes with it: the hour, the weather, the lamps.
 export class Sky {
@@ -153,17 +136,22 @@ export class Sky {
   private backdrop = new THREE.Group()
   private clouds: Cloud[] = []
   private starField: THREE.InstancedMesh
-  private moon = new THREE.Group()
-  // What stands on the horizon behind each famous harbour, and how plainly it shows through the weather.
-  private horizons = new Map<Look, THREE.Group>()
-  private farTone = uniform(new THREE.Color(C.navy))
-  private nearTone = uniform(new THREE.Color(C.navy))
+  private bigStars: THREE.InstancedMesh
+  // The land behind each port, made when it is first seen, and how plainly it shows through the weather.
+  private lands = new Map<Look | Art, THREE.Mesh>()
   private distance = uniform(1)
-  private ink = new THREE.Color(C.navy)
-  // What a port with an art of its own has in the sky: its sun, moon, stars, clouds, fireworks and skyline.
-  private own: { art: Art; moods: ReturnType<typeof toned>; group: THREE.Group; land: THREE.Group; sun: THREE.Mesh; moon: THREE.Mesh; stars: THREE.InstancedMesh; bursts: THREE.Mesh | null } | null = null
+  // The light on everything back here: where it comes from, as the camera sees it, and its colour in the light and in the shade.
+  private aim = uniform(new THREE.Vector3(0, 0, 1))
+  private bright = uniform(new THREE.Color(C.white))
+  private dim = uniform(new THREE.Color(C.white))
+  private cloudShade = uniform(new THREE.Color(C.paper))
+  private dusk = uniform(0)
+  private common: Lights
+  private own: { art: Art; moods: ReturnType<typeof toned>; lights: Lights } | null = null
+  private haloes: { sun: THREE.Mesh; moon: THREE.Mesh }
+  private halo = uniform(new THREE.Color(C.sun))
   private sunlight = uniform(0)
-  private blaze = uniform(0)
+  private clay: THREE.MeshBasicNodeMaterial
   private rain: THREE.InstancedMesh
   private seeds = new Float32Array(RAIN.drops * 3)
   private streak = new THREE.Object3D()
@@ -171,6 +159,8 @@ export class Sky {
   private scratch = new THREE.Color()
   private storm = new THREE.Color(C.storm)
   private drift = 0
+  private party = 0
+  private moonX = 0
   private clock = 0
   private splashes = 0
 
@@ -205,102 +195,102 @@ export class Sky {
       this.haze.mul(back).add(this.mist.mul(back.mul(0.22).add(0.12)).mul(low.mul(0.75).add(0.25))),
     )
 
-    // Cut-outs pinned to the sweep. They are coloured as a blend with the paper behind them, so they
-    // can come and go without being see-through.
-    const cutout = (tone: THREE.Node<'color'>, level: THREE.Node<'float'>): THREE.MeshBasicNodeMaterial => {
+    // Everything back here is a solid with a skin of its own light: the port's own lamps do not reach so far. It is
+    // coloured as a blend with the paper behind it, so that it can come and go without being see-through.
+    const solid = (body: THREE.Node<'vec3'> | THREE.Node<'color'>, level: THREE.Node<'float'>): THREE.MeshBasicNodeMaterial => {
       const material = new THREE.MeshBasicNodeMaterial()
-      material.colorNode = flat(mix(paper, tone, level))
+      material.colorNode = flat(mix(paper, vec3(body as THREE.Node<'vec3'>), level))
       material.fog = false
       return material
     }
-    const pin = <T extends THREE.Mesh>(mesh: T, x: number, y: number, z: number): T => {
-      mesh.position.set(x, y, z)
+    const pin = <T extends THREE.Mesh>(mesh: T, z: number): T => {
+      mesh.position.z = -z
       mesh.frustumCulled = false
       mesh.layers.set(AIR)
       return mesh
     }
+    const tint = vertexColor() as unknown as THREE.Node<'vec3'>
+    const air = attribute('air', 'vec2') as unknown as THREE.Node<'vec2'>
+    const skin = normalView.normalize()
+    const lit = smoothstep(-0.55, 0.95, skin.dot(this.aim))
+    // Soft stuff lets a little light through at its edges.
+    const facing = skin.dot(positionViewDirection).clamp(0, 1)
+    const edge = float(1).sub(facing).pow(3)
+
+    // The land. The further off, the more of the sky it takes on. Its windows light up after dark.
+    const ground = tint.mul(mix(this.dim, this.bright, lit)).add(this.bright.mul(edge).mul(0.06))
+    const lamps = mix(ground, color(C.windowGlow), this.dusk.mul(air.y))
+    this.clay = solid(mix(lamps, paper, air.x.mul(float(1).sub(this.dusk.mul(air.y).mul(0.8)))), this.distance)
+
+    // A sweet: clear at the heart, deeper at the rim, with one soft light on it.
+    const shine = smoothstep(0.9, 0.985, skin.dot(positionViewDirection.add(vec3(-0.45, 0.62, 0)).normalize()))
+    const jelly = tint.mul(mix(float(0.84), float(1.1), facing.pow(1.4))).add(vec3(1, 0.93, 0.8).mul(shine.mul(0.34)))
+    const sugar = solid(jelly, this.sunlight)
+    const chalk = solid(tint.mul(mix(vec3(0.62, 0.6, 0.82), vec3(1.04), smoothstep(-0.35, 0.8, skin.dot(positionViewDirection.add(vec3(-0.68, 0.6, 0)).normalize())))), this.moonlight)
 
     const random = rand(41)
-    const cloudPaper = cutout(this.cloudTone, userData('presence', 'float') as unknown as THREE.Node<'float'>)
+    const fleece = mix(this.cloudShade, this.cloudTone, lit).add(this.cloudTone.mul(edge).mul(0.08))
+    const cloudClay = solid(fleece, userData('presence', 'float') as unknown as THREE.Node<'float'>)
     for (let i = 0; i < CLOUDS; i++) {
       // Nearer clouds are bigger, quicker and whiter.
       const near = 0.45 + random() * 0.55
-      const mesh = pin(new THREE.Mesh(puff(random), cloudPaper), 0, 0.27 + random() * 0.17, -0.02 + near * 0.01 + i * 0.0002)
-      mesh.scale.setScalar(0.55 + near * 0.55)
+      const mesh = pin(new THREE.Mesh(cloud(random), cloudClay), DEPTH.cloud + (1 - near) * 0.12 + i * 0.0004)
+      mesh.position.y = 0.325 + random() * 0.1
+      mesh.scale.setScalar(0.95 + near * 0.8)
+      mesh.rotation.set(0.12, 0, 0, 'YXZ')
       mesh.userData.presence = 0
       this.clouds.push({
         mesh, y: mesh.position.y, x: ((i + random() * 0.7) / CLOUDS) * BELT, speed: 0.5 + near * 0.6,
-        from: (((i * 7) % CLOUDS) / CLOUDS) * 0.88, weight: 0.55 + near * 0.45, plain: mesh.geometry,
+        from: (((i * 7) % CLOUDS) / CLOUDS) * 0.88, weight: 0.86 + near * 0.14,
       })
       this.backdrop.add(mesh)
     }
 
     const twinkle = varying(time.mul(0.6).add(instanceIndex.toFloat().mul(2.4)).sin().mul(0.22).add(0.78))
-    this.starField = pin(
-      new THREE.InstancedMesh(new THREE.CircleGeometry(1, 8), cutout(uniform(new THREE.Color(C.star)), this.stars.mul(twinkle)), STARS),
-      0, 0, -0.04,
-    )
+    const starPaint = solid(color(C.star).mul(mix(float(0.8), float(1.05), facing)), this.stars.mul(twinkle))
+    this.starField = pin(new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), starPaint, STARS), DEPTH.stars)
+    this.bigStars = pin(new THREE.InstancedMesh(starShape(), starPaint, BIG_STARS), DEPTH.stars)
     const place = new THREE.Object3D()
-    for (let i = 0; i < STARS; i++) {
-      // More of them high up than near the horizon.
-      place.position.set((random() - 0.5) * BELT, 0.5 - random() ** 1.6 * 0.38, 0)
-      place.scale.setScalar(0.0028 + random() ** 3 * 0.0045)
-      place.updateMatrix()
-      this.starField.setMatrixAt(i, place.matrix)
-    }
-    this.backdrop.add(this.starField)
-
-    const moonTone = uniform(new THREE.Color(C.moon))
-    const disc = new THREE.CircleGeometry(1, 40)
-    const face = cutout(moonTone, this.moonlight)
-    const sea = cutout(moonTone, this.moonlight.mul(0.8))
-    for (const [x, y, r, z, material] of [
-      [0, 0, 0.075, -0.004, cutout(moonTone, this.moonlight.mul(0.07))],
-      [0, 0, 0.04, -0.002, face],
-      [-0.012, 0.008, 0.011, 0, sea], [0.012, -0.014, 0.007, 0, sea], [0.014, 0.014, 0.005, 0, sea],
-    ] as const) {
-      const part = pin(new THREE.Mesh(disc, material), x, y, z)
-      part.scale.setScalar(r)
-      this.moon.add(part)
-    }
-    this.backdrop.add(this.moon)
-
-    // Distant land is three sheets of paper: far, near, and snow. It stands in front of the moon and
-    // behind the clouds.
-    const sheets = { far: cutout(this.farTone, this.distance), snow: cutout(this.cloudTone, this.distance), near: cutout(this.nearTone, this.distance) }
-    for (const [look, make] of Object.entries(HORIZONS) as [Look, NonNullable<(typeof HORIZONS)[Look]>][]) {
-      const parts = make()
-      const group = new THREE.Group()
-      ;(['far', 'snow', 'near'] as const).forEach((sheet, k) => {
-        if (parts[sheet].length) group.add(pin(new THREE.Mesh(mergeGeometries(parts[sheet]), sheets[sheet]), 0, 0, -0.027 + k * 0.0006))
-      })
-      group.visible = false
-      this.horizons.set(look, group)
-      this.backdrop.add(group)
+    for (const [field, count, small, large] of [[this.starField, STARS, 0.0028, 0.0045], [this.bigStars, BIG_STARS, 0.0085, 0.007]] as const) {
+      for (let i = 0; i < count; i++) {
+        // More of them high up than near the horizon.
+        place.position.set((random() - 0.5) * BELT * 1.3, 0.6 - random() ** 1.6 * 0.42, 0)
+        place.rotation.z = random() * 6
+        place.scale.setScalar(small + random() ** 3 * large)
+        place.updateMatrix()
+        field.setMatrixAt(i, place.matrix)
+      }
+      this.backdrop.add(field)
     }
 
+    // The glow in the air round the sun and the moon.
+    const near = positionLocal.xy.length().oneMinus().clamp(0, 1)
+    const disc = new THREE.CircleGeometry(1, 48)
+    this.haloes = {
+      sun: pin(new THREE.Mesh(disc, solid(this.halo, this.sunlight.mul(near.pow(2)).mul(0.6))), DEPTH.halo),
+      moon: pin(new THREE.Mesh(disc, solid(color(C.moon), this.moonlight.mul(near.pow(2.4)).mul(0.3))), DEPTH.halo),
+    }
+    this.haloes.sun.scale.setScalar(0.34)
+    this.haloes.moon.scale.setScalar(0.24)
+    this.backdrop.add(this.haloes.sun, this.haloes.moon)
+
+    const sparks = solid(tint.mul(mix(float(0.8), float(1.15), facing)), userData('presence', 'float') as unknown as THREE.Node<'float'>)
+    const lights = (sun: THREE.Group, moon: THREE.Group, colors: [string, string][] = []): Lights => {
+      const heads = colors.map((pair) => bake(burst(pair)))
+      const set: Lights = {
+        sun: pin(new THREE.Mesh(bake(sun), sugar), DEPTH.sun), moon: pin(new THREE.Mesh(bake(moon), chalk), DEPTH.sun),
+        shells: heads.length ? Array.from({ length: SHELLS }, (_, k): Shell => ({
+          heads: heads.map((head) => pin(new THREE.Mesh(head, sparks), DEPTH.burst)), rocket: pin(new THREE.Mesh(bake(rocket(colors[k % colors.length][0])), sparks), DEPTH.burst),
+          lit: -99, wait: k * 1.1, x: 0, y: 0, size: 0, head: 0,
+        })) : [],
+      }
+      this.backdrop.add(set.sun, set.moon)
+      for (const { heads, rocket } of set.shells) this.backdrop.add(rocket, ...heads)
+      return set
+    }
+    this.common = lights(sunOf(C.lampWarm, C.signalYellow, [C.amber], 12), moonOf(C.moon, C.enamelEdge))
     const art = artOf('malaga')
-    if (art) {
-      const { sky } = art
-      const tint = vertexColor() as unknown as THREE.Node<'color'>
-      const group = new THREE.Group()
-      const land = new THREE.Group()
-      ;([[sky.far, sheets.far], [sky.near, sheets.near], [sky.pale, sheets.snow]] as const).forEach(([parts, sheet], k) =>
-        land.add(pin(new THREE.Mesh(mergeGeometries(parts), sheet), 0, 0, -0.027 + k * 0.0006)))
-      const sun = pin(new THREE.Mesh(collage(sky.sun), cutout(tint, this.sunlight)), 0, 0, -0.035)
-      const moon = pin(new THREE.Mesh(collage(sky.moon), cutout(tint, this.moonlight)), 0, 0, -0.035)
-      // Fireworks go off and fade, each colour in its own time.
-      const beat = positionGeometry.x.mul(3.1).floor().mul(1.9)
-      const flare = time.mul(0.55).add(beat).sin().max(0).pow(0.7)
-      const bursts = sky.bursts ? pin(new THREE.Mesh(collage(sky.bursts, 0.00001), cutout(tint, this.blaze.mul(flare))), 0, 0, -0.032) : null
-      const stars = pin(new THREE.InstancedMesh(sky.star, this.starField.material, STARS), 0, 0, -0.04)
-      stars.instanceMatrix = this.starField.instanceMatrix
-      group.add(land, sun, moon, stars)
-      if (bursts) group.add(bursts)
-      this.own = { art, moods: toned(art.day), group, land, sun, moon, stars, bursts }
-      this.backdrop.add(group)
-      if (sky.cloud) for (const c of this.clouds) c.cut = sky.cloud(random)
-    }
+    if (art) this.own = { art, moods: toned(art.day), lights: lights(art.sky.sun(), art.sky.moon(), art.sky.fireworks) }
 
     // One unit of the backdrop is the height of the strip.
     this.backdrop.position.z = -BACK
@@ -318,6 +308,20 @@ export class Sky {
     this.rain.layers.set(AIR)
     for (let i = 0; i < this.seeds.length; i++) this.seeds[i] = random()
     scene.add(this.rain)
+  }
+
+  // The land behind a port, as one mesh however much stands on it.
+  private landOf(key: Look | Art, make: () => THREE.Group): THREE.Mesh {
+    let land = this.lands.get(key)
+    if (!land) {
+      land = new THREE.Mesh(bake(make()), this.clay)
+      land.frustumCulled = false
+      land.layers.set(AIR)
+      land.rotation.x = TILT
+      this.lands.set(key, land)
+      this.backdrop.add(land)
+    }
+    return land
   }
 
   // `jump` takes the weather over at once, for a change of port.
@@ -345,7 +349,7 @@ export class Sky {
     const top = this.top.value.copy(tones.top).lerp(tones.veil, w.cover * 0.85)
     const horizon = this.horizon.value.copy(tones.horizon).lerp(tones.veil, w.cover * 0.6)
     const floor = this.floor.value.copy(tones.floor).lerp(tones.veil, w.cover * 0.2)
-    const cloud = this.cloudTone.value.copy(tones.cloud).lerp(tones.veil, w.cover * 0.45)
+    const cloud = this.cloudTone.value.copy(tones.cloud).lerp(tones.veil, w.cover ** 2 * 0.45)
     const pale = this.scratch.copy(horizon).lerp(cloud, 0.6)
     top.lerp(pale, w.mist * 0.7)
     horizon.lerp(pale, w.mist * 0.7)
@@ -356,26 +360,17 @@ export class Sky {
     floor.lerp(dark, w.gloom * 0.2)
     cloud.lerp(dark.multiplyScalar(0.82), w.gloom * 0.7)
     this.hazeTone.value.copy(horizon)
-    // Far land takes the colour of the sky above it, a little deeper; nearer land deeper still.
-    this.farTone.value.copy(top).lerp(this.ink, 0.22)
-    this.nearTone.value.copy(top).lerp(this.ink, 0.4)
-    this.distance.value = (1 - 0.8 * w.mist) * (1 - 0.35 * w.cover) * (1 - 0.4 * w.gloom)
+    this.distance.value = (1 - 0.75 * w.mist) * (1 - 0.3 * w.cover ** 3) * (1 - 0.3 * w.gloom)
     // The horizon is drawn for the close view and shrinks with the port when the whole of it is shown.
     // It keeps its feet on the back edge of the quay.
-    const scale = Math.min(1.3, Math.max(0.62, CLOSE_VIEW / view.tall))
+    const scale = Math.min(1.3, Math.max(0.85, CLOSE_VIEW / view.tall))
     const foot = BACK_EDGE / view.tall - (BACK_EDGE / CLOSE_VIEW) * scale
     // The sky itself stays where it is on the screen when the view looks up or down.
     const lift = -view.shift
-    for (const [name, group] of this.horizons) {
-      group.visible = name === look
-      group.scale.setScalar(scale)
-      group.position.set((0.75 - view.x * 0.03) * scale, foot, 0)
-    }
-    if (this.own) this.own.group.visible = own !== null
-    if (own) {
-      own.land.scale.setScalar(scale)
-      own.land.position.set((0.1 - view.x * 0.03) * scale, foot, 0)
-    }
+    const shown = own ? this.landOf(own.art, own.art.sky.land) : this.landOf(look, HORIZONS[look])
+    for (const land of this.lands.values()) land.visible = land === shown
+    shown.scale.setScalar(scale)
+    shown.position.set((0.1 - view.x * 0.03) * scale, foot + SHORE * scale, 0)
     this.haze.value = 0.06 + 0.05 * w.cover
     this.mist.value = w.mist
 
@@ -419,44 +414,71 @@ export class Sky {
     // Storm light brings the lamps on as night does.
     nightfall(Math.max(now.night, w.gloom * 0.6))
 
+    // The same light falls on the land and the clouds as on the port.
+    this.camera.updateMatrixWorld()
+    this.aim.value.copy(offset).sub(this.centre).transformDirection(this.camera.matrixWorldInverse)
+    const strength = this.sun.intensity * 0.2
+    this.bright.value.copy(tones.sky).multiplyScalar(this.fill.intensity * 0.5)
+    this.dim.value.copy(tones.sky).multiplyScalar(this.fill.intensity * 0.36).lerp(this.scratch.copy(top).multiplyScalar(0.72), 0.25)
+    this.bright.value.add(this.scratch.copy(this.sun.color).multiplyScalar(strength))
+    this.cloudShade.value.copy(cloud).lerp(top, 0.62).multiplyScalar(0.88)
+    this.dusk.value = smooth((Math.max(now.night, w.gloom * 0.6) - 0.35) / 0.4)
+
+    // What hangs further back is moved out by as much as the distance draws it in.
+    const hang = (mesh: THREE.Mesh, x: number, y: number, size: number, z: number): void => {
+      const out = 1 + z * this.backdrop.scale.x / BACK
+      mesh.position.set(x * out, y * out, -z)
+      mesh.scale.setScalar(size * out)
+      // It turns its face to the viewer, or out at the ends of a wide strip it would be seen from the side.
+      mesh.rotation.order = 'YXZ'
+      mesh.rotation.y = -Math.atan2(x * this.backdrop.scale.x, BACK)
+    }
     this.drift += dt * w.wind * 0.012
     for (const c of this.clouds) {
       const x = (((c.x + this.drift * c.speed - view.x * 0.03) % BELT) + BELT) % BELT
-      c.mesh.position.x = x - BELT / 2
-      c.mesh.position.y = c.y + lift
+      const out = 1 - c.mesh.position.z * this.backdrop.scale.x / BACK
+      c.mesh.position.x = (x - BELT / 2) * out
+      c.mesh.position.y = (c.y + lift) * out
+      c.mesh.rotation.y = -Math.atan2((x - BELT / 2) * this.backdrop.scale.x, BACK)
       c.mesh.userData.presence = c.weight * smooth((w.cover - c.from) / 0.14) * (1 - 0.5 * w.mist)
       c.mesh.visible = c.mesh.userData.presence > 0.002
-      c.mesh.geometry = (own && c.cut) || c.plain
     }
     this.stars.value = smooth((now.night - 0.6) / 0.4) * (1 - w.cover) ** 1.5 * (1 - 0.8 * w.mist)
-    this.starField.position.y = lift
-    this.starField.visible = !own && this.stars.value > 0.002
+    for (const field of [this.starField, this.bigStars]) {
+      field.position.y = lift
+      field.visible = this.stars.value > 0.002
+    }
+
+    // The sun is up out of the hills in the east, high at noon, and down over the sea; the moon follows it by night.
+    // In the east both keep low until they are clear of the status chips.
+    const ride = (arc: number): [number, number] => {
+      const high = Math.sin(arc)
+      return [this.camera.aspect * 0.38 * Math.cos(arc), 0.29 + lift + 0.105 * (arc < Math.PI / 2 ? high ** 5 : high)]
+    }
+    const lights = own?.lights ?? this.common
+    for (const set of [this.common, this.own?.lights]) if (set && set !== lights) for (const mesh of [set.sun, set.moon, ...set.shells.flatMap(({ heads, rocket }) => [rocket, ...heads])]) mesh.visible = false
+    const day = (hour - 5.4) / 15.2
+    const arc = day * Math.PI
+    this.sunlight.value = smooth(Math.min(day, 1 - day) / 0.04) * (1 - 0.92 * smooth((w.cover - 0.45) / 0.5)) * (1 - 0.7 * w.mist)
+    lights.sun.visible = this.haloes.sun.visible = this.sunlight.value > 0.002
+    if (lights.sun.visible) {
+      const [x, y] = ride(arc)
+      hang(lights.sun, x, y, 1.16, DEPTH.sun)
+      hang(this.haloes.sun, x, y, 0.36, DEPTH.halo)
+      lights.sun.rotation.z = -arc * 0.25
+      this.halo.value.copy(tones.sun).lerp(tones.cloud, 0.25)
+    }
     this.moonlight.value = up > 8 ? 0 : smooth(Math.min(up, 8 - up) / 0.7) * (1 - 0.85 * w.cover) * (1 - 0.5 * w.mist)
-    this.moon.visible = !own && this.moonlight.value > 0.002
-    const passage = (up / 8) * Math.PI
-    // It rides low, in the gap between the status chips and the stacks.
-    this.moon.position.set(this.camera.aspect * 0.4 * Math.cos(passage), 0.285 + lift + 0.03 * Math.sin(passage), -0.03)
+    lights.moon.visible = this.haloes.moon.visible = this.moonlight.value > 0.002
+    if (lights.moon.visible) {
+      const [x, y] = ride((up / 8) * Math.PI)
+      this.moonX = x
+      hang(lights.moon, x, y, 1.2, DEPTH.sun)
+      hang(this.haloes.moon, x, y, 0.26, DEPTH.halo)
+    }
+    this.celebrate(dt, lights.shells, smooth(Math.min(up, 5 - up) / 0.6) * (1 - 0.7 * w.cover), lift, hang)
 
     if (own) {
-      // Here the sun itself is to be seen: up out of the hills in the east, high at noon, down over the sea.
-      const day = (hour - 5.4) / 15.2
-      const arc = day * Math.PI
-      const reach = this.camera.aspect * 0.38
-      this.sunlight.value = smooth(Math.min(day, 1 - day) / 0.04) * (1 - 0.9 * w.cover) * (1 - 0.7 * w.mist)
-      own.sun.visible = this.sunlight.value > 0.002
-      own.sun.position.x = reach * Math.cos(arc)
-      own.sun.position.y = 0.3 + lift + 0.115 * Math.sin(arc)
-      own.sun.rotation.z = -arc * 0.25
-      own.sun.scale.setScalar(1.4)
-      own.moon.scale.setScalar(1.4)
-      own.moon.visible = this.moonlight.value > 0.002
-      own.moon.position.x = reach * Math.cos(passage)
-      own.moon.position.y = 0.34 + lift + 0.075 * Math.sin(passage)
-      own.stars.position.y = lift
-      own.stars.visible = this.stars.value > 0.002
-      this.blaze.value = smooth(Math.min(up, 5 - up) / 0.6) * (1 - 0.7 * w.cover)
-      if (own.bursts) own.bursts.position.y = lift
-      if (own.bursts) own.bursts.visible = this.blaze.value > 0.002
       const low = (1 - Math.max(0, Math.sin(arc))) ** 1.5 * (1 - now.night)
       water.film(this.scratch.copy(horizon).lerp(top, now.night), 0.2 * low + 0.02 * now.night, now.night)
       nightnet.value.set(own.art.water.glow).multiplyScalar(0.75 * smooth((now.night - 0.4) / 0.6))
@@ -464,6 +486,42 @@ export class Sky {
     }
 
     this.fall(dt, view, water)
+  }
+
+  // The fair's fireworks: each climbs, opens fast and then ever slower, sinks a little and goes out. Then another goes up
+  // somewhere else in another colour.
+  private celebrate(dt: number, shells: Shell[], show: number, lift: number, hang: (mesh: THREE.Mesh, x: number, y: number, size: number, z: number) => void): void {
+    this.party += dt
+    const { climb, open, fade } = FLIGHT
+    for (const shell of shells) {
+      let age = this.party - shell.lit
+      if (age > climb + open + fade + shell.wait) {
+        shell.lit = this.party
+        shell.wait = 0.6 + Math.random() * 3
+        // Clear of the tabs at the left and the status chips at the right.
+        shell.x = (-0.4 + Math.random() * 0.62) * this.camera.aspect
+        // Nor in front of the moon.
+        if (Math.abs(shell.x - this.moonX) < 0.2) shell.x = this.moonX + (shell.x < this.moonX ? -0.2 : 0.2)
+        shell.y = 0.385 + Math.random() * 0.03
+        shell.size = 0.06 + Math.random() * 0.03
+        shell.head = Math.floor(Math.random() * shell.heads.length)
+        age = 0
+      }
+      const { rocket, heads } = shell
+      const up = Math.min(1, age / climb)
+      rocket.userData.presence = show * smooth(up * 8) * smooth((1 - up) * 7)
+      rocket.visible = rocket.userData.presence > 0.002
+      if (rocket.visible) hang(rocket, shell.x, shell.y + lift - 0.2 * (1 - up) ** 2, 1, DEPTH.burst)
+      const since = age - climb
+      heads.forEach((head, k) => {
+        head.userData.presence = k === shell.head && since > 0 ? show * smooth(since * 6) * (1 - smooth((since - open) / fade)) : 0
+        head.visible = head.userData.presence > 0.002
+        if (!head.visible) return
+        const spread = 1 - Math.exp(-since * 3.2)
+        hang(head, shell.x, shell.y + lift - 0.009 * since ** 1.6, shell.size * (0.12 + 0.88 * spread + 0.04 * since), DEPTH.burst)
+        head.rotation.z = since * 0.08
+      })
+    }
   }
 
   private fall(dt: number, view: { x: number; span: number }, water: Water): void {

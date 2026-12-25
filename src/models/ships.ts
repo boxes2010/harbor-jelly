@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { BOX, ball, bar, bulb, chip, cyl, fuse, mat, pane, prism, rbox } from '../kit'
+import { gleam, streaks } from '../gleam'
 import { BAY_PITCH, deckOf, type ClassId, type ShipClass } from '../sim/layout'
 import { C, FINISH } from '../style'
 
@@ -157,6 +158,9 @@ function build(spec: ShipClass, rig: Rig): THREE.Group {
       rbox(len * 0.68, 0.008, width + wing + 0.01, C.white, bridge, top + 0.044, 0, 0.003),
     )
     for (const z of [-width * 0.24, width * 0.24]) g.add(ball(0.013, C.white, cx - len * 0.12, top + 0.054, z))
+    // Red to port and green to starboard on the wings of the bridge, and floodlights over the deck.
+    for (const [side, lamp] of [[-1, C.lampRed], [1, C.lampGreen]] as const) g.add(bulb(0.0055, lamp, bridge + len * 0.26, top + 0.012, side * ((width + wing) / 2 + 0.004), 2))
+    for (const z of [-width * 0.3, width * 0.3]) g.add(bulb(0.006, C.lampWarm, cx + len / 2 + 0.006, top - 0.008, z))
     return top + 0.048
   }
   let radarAt = new THREE.Vector3()
@@ -293,7 +297,15 @@ function build(spec: ShipClass, rig: Rig): THREE.Group {
     for (const side of [-1, 1]) g.add(chip(0.008, 0.003, 0.034, C.white, l - 0.13 + side * 0.014, castleTop + 0.0605, 0))
   }
 
+  // Lamps along the rail, and one at the stern.
+  const rail: number[] = []
+  for (let x = stern + 0.1; x < l * 0.45; x += 0.24) rail.push(x)
+  for (const x of rail) for (const side of [-1, 1]) g.add(chip(0.004, 0.03, 0.004, C.white, x, DECK + 0.015, side * (half - 0.008)), bulb(0.0045, C.lampWarm, x, DECK + 0.033, side * (half - 0.008)))
+  g.add(bulb(0.006, C.lampWhite, stern - 0.004, DECK + 0.02, 0))
+
   const body = fuse(g)
+  const shine = gleam(body, { extra: streaks(rail, half, C.lampWarm) })
+  if (shine) body.add(shine)
   const radar = rbox(0.07, 0.008, 0.012, C.rope, radarAt.x, radarAt.y, radarAt.z, 0.003)
   radar.name = 'radar'
   body.add(radar)

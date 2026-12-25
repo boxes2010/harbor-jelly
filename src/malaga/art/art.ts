@@ -23,9 +23,6 @@ export interface Skin {
   band: string
 }
 
-// A shape cut from paper for the sky, in its colour. One unit is the height of the strip.
-export type Piece = [shape: THREE.BufferGeometry, color: string]
-
 export interface Shoal {
   // One fish, looking along x, painted at its corners.
   fish: THREE.BufferGeometry
@@ -49,15 +46,12 @@ export interface Art {
   apron(flat: Inlay): void
   bed(flat: Inlay, g: THREE.Group, live: THREE.Group): void
   shoals: Shoal[]
+  // Solid things, made when they are first wanted (`models/heavens.ts`, `horizon.ts`). One unit is the height of the strip.
   sky: {
-    sun: Piece[]
-    moon: Piece[]
-    star: THREE.BufferGeometry
-    cloud?: (random: () => number) => THREE.BufferGeometry
-    // What bursts over the bay at night.
-    bursts?: Piece[]
-    far: THREE.BufferGeometry[]
-    near: THREE.BufferGeometry[]
-    pale: THREE.BufferGeometry[]
+    sun(): THREE.Group
+    moon(): THREE.Group
+    // The colours of the fireworks that go up over the bay at night, two to each.
+    fireworks?: [string, string][]
+    land(): THREE.Group
   }
 }
