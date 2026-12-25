@@ -296,6 +296,10 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `src/harbor.ts` is the static ground, quay and terminal buildings (it calls `models/town.ts`), `src/ui.ts` and `src/ui.css` the status chips, tabs, panel and event card, `src/sound.ts` the event chime and system notification.
 - `src/sky.ts` is the backdrop and the light: the hour (a day is 24 minutes of game time), the weather over each
   port (`forecast`, which follows from the time alone and is only scenery), clouds, moon, stars, rain and mist.
+  The sun burns from within (`heat` in its skin), and its light is laid in front of it (`haloes.spill`), so that it runs over its own
+  edges and whatever stands before it. The user asked for that in place of a glow behind it.
+  The clouds and the weather keep to the game's time, so they race when it does; fireworks and the lighthouse only go some way
+  with it (`hurry`), or they would flash.
   A storm is the one kind of weather the game itself causes. The moods of the day are `MOODS` in `src/style.ts`.
   `src/horizon.ts` holds the far land behind every look and `src/models/heavens.ts` the sun, moon, clouds, stars and fireworks: all
   solid toys, lit like the rest, which `hang()` turns to face the viewer. A firework is one `Shell` with a clock of its own that

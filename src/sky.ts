@@ -113,6 +113,8 @@ interface Lights { sun: THREE.Mesh; moon: THREE.Mesh; shells: Shell[] }
 // One firework after another out of the same tube: where the present one goes off, how big it gets and when it was lit.
 interface Shell { heads: THREE.Mesh[]; rocket: THREE.Mesh; lit: number; wait: number; x: number; y: number; size: number; head: number }
 // How long a firework climbs, stays open and takes to fade, in seconds.
+// How much faster things that would flash at full speed go: at fifty times life a firework takes about a second, not a tenth of one.
+export const hurry = (speed: number): number => Math.max(1, speed) ** 0.35
 const FLIGHT = { climb: 1.3, open: 1.1, fade: 2.2 }
 
 // The backdrop behind the diorama and the light that goes with it: the hour, the weather, the lamps.
@@ -148,8 +150,9 @@ export class Sky {
   private dusk = uniform(0)
   private common: Lights
   private own: { art: Art; moods: ReturnType<typeof toned>; lights: Lights } | null = null
-  private haloes: { sun: THREE.Mesh; moon: THREE.Mesh }
+  private haloes: { sun: THREE.Mesh; moon: THREE.Mesh; spill: THREE.Mesh }
   private halo = uniform(new THREE.Color(C.sun))
+  private gold = new THREE.Color(C.signalYellow)
   private sunlight = uniform(0)
   private clay: THREE.MeshBasicNodeMaterial
   private rain: THREE.InstancedMesh
@@ -161,6 +164,8 @@ export class Sky {
   private drift = 0
   private party = 0
   private moonX = 0
+  // How far she goes in a second of the fireworks' time.
+  private moonPace = 0
   private clock = 0
   private splashes = 0
 
@@ -225,7 +230,13 @@ export class Sky {
     // A sweet: clear at the heart, deeper at the rim, with one soft light on it.
     const shine = smoothstep(0.9, 0.985, skin.dot(positionViewDirection.add(vec3(-0.45, 0.62, 0)).normalize()))
     const jelly = tint.mul(mix(float(0.84), float(1.1), facing.pow(1.4))).add(vec3(1, 0.93, 0.8).mul(shine.mul(0.34)))
-    const sugar = solid(jelly, this.sunlight)
+    // The sun burns from within: white-hot at the heart, and the light comes through its jelly and out into the petals, which are
+    // brightest in the middle where a solid thing would be, with next to no shine on top. The fire swells and sinks very slowly.
+    const out = positionLocal.xy.length()
+    const breath = time.mul(0.6).sin().mul(0.5).add(0.5)
+    const heat = float(1).sub(smoothstep(0.012, mix(float(0.07), float(0.081), breath), out))
+    const ember = tint.mul(mix(float(1.02), float(1.3), facing.pow(1.5))).add(vec3(0.2, 0.08, 0.01).mul(facing.pow(2)))
+    const sugar = solid(mix(ember, vec3(1.06, 1, 0.84), heat.pow(1.15).mul(0.92)).add(vec3(1, 0.93, 0.8).mul(shine.mul(0.1))), this.sunlight)
     const chalk = solid(tint.mul(mix(vec3(0.62, 0.6, 0.82), vec3(1.04), smoothstep(-0.35, 0.8, skin.dot(positionViewDirection.add(vec3(-0.68, 0.6, 0)).normalize())))), this.moonlight)
 
     const random = rand(41)
@@ -266,13 +277,20 @@ export class Sky {
     // The glow in the air round the sun and the moon.
     const near = positionLocal.xy.length().oneMinus().clamp(0, 1)
     const disc = new THREE.CircleGeometry(1, 48)
+    // The sun's own light runs over its edges, and over whatever stands before it: clouds, hills, the tops of the cranes. It is
+    // laid in front of the sun, so that the sun is what shines and not the sky behind it.
+    const away = positionLocal.xy.length()
+    const spill = new THREE.MeshBasicNodeMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false })
+    const bloom = float(1).sub(smoothstep(0.1, 1, away)).pow(2.6)
+    spill.colorNode = this.halo.mul(bloom).mul(mix(float(0.3), float(0.39), breath)).mul(this.sunlight)
+    spill.fog = false
     this.haloes = {
-      sun: pin(new THREE.Mesh(disc, solid(this.halo, this.sunlight.mul(near.pow(2)).mul(0.6))), DEPTH.halo),
+      sun: pin(new THREE.Mesh(disc, solid(this.halo, this.sunlight.mul(near.pow(2)).mul(0.22))), DEPTH.halo),
+      spill: pin(new THREE.Mesh(disc, spill), DEPTH.burst),
       moon: pin(new THREE.Mesh(disc, solid(color(C.moon), this.moonlight.mul(near.pow(2.4)).mul(0.3))), DEPTH.halo),
     }
-    this.haloes.sun.scale.setScalar(0.34)
-    this.haloes.moon.scale.setScalar(0.24)
-    this.backdrop.add(this.haloes.sun, this.haloes.moon)
+    this.haloes.spill.renderOrder = 4
+    this.backdrop.add(this.haloes.sun, this.haloes.moon, this.haloes.spill)
 
     const sparks = solid(tint.mul(mix(float(0.8), float(1.15), facing)), userData('presence', 'float') as unknown as THREE.Node<'float'>)
     const lights = (sun: THREE.Group, moon: THREE.Group, colors: [string, string][] = []): Lights => {
@@ -325,10 +343,13 @@ export class Sky {
   }
 
   // `jump` takes the weather over at once, for a change of port.
+  // `speed` is how many times faster than life the game runs, which the whole sky keeps up with.
   // `view` is the stretch of quay on screen: where it is centred, how wide it is and how much height it shows.
-  update(dt: number, hour: number, goal: Weather, view: { x: number; span: number; tall: number; shift: number }, water: Water, look: Look, art: Art | null = null, jump = false): void {
+  update(dt: number, hour: number, goal: Weather, view: { x: number; span: number; tall: number; shift: number }, water: Water, look: Look, art: Art | null = null, jump = false, speed = 1): void {
     const w = this.weather
-    const ease = jump ? 1 : 1 - Math.exp(-dt / 18)
+    // Seconds of the game's own time. Past this the clouds would only flicker.
+    const passed = dt * Math.min(speed, 60)
+    const ease = jump ? 1 : 1 - Math.exp(-passed / 18)
     for (const key of Object.keys(w) as (keyof Weather)[]) w[key] += (goal[key] - w[key]) * ease
 
     const own = art && this.own?.art === art ? this.own : null
@@ -433,7 +454,7 @@ export class Sky {
       mesh.rotation.order = 'YXZ'
       mesh.rotation.y = -Math.atan2(x * this.backdrop.scale.x, BACK)
     }
-    this.drift += dt * w.wind * 0.012
+    this.drift += passed * w.wind * 0.03
     for (const c of this.clouds) {
       const x = (((c.x + this.drift * c.speed - view.x * 0.03) % BELT) + BELT) % BELT
       const out = 1 - c.mesh.position.z * this.backdrop.scale.x / BACK
@@ -460,23 +481,25 @@ export class Sky {
     const day = (hour - 5.4) / 15.2
     const arc = day * Math.PI
     this.sunlight.value = smooth(Math.min(day, 1 - day) / 0.04) * (1 - 0.92 * smooth((w.cover - 0.45) / 0.5)) * (1 - 0.7 * w.mist)
-    lights.sun.visible = this.haloes.sun.visible = this.sunlight.value > 0.002
+    lights.sun.visible = this.haloes.sun.visible = this.haloes.spill.visible = this.sunlight.value > 0.002
     if (lights.sun.visible) {
       const [x, y] = ride(arc)
       hang(lights.sun, x, y, 1.16, DEPTH.sun)
       hang(this.haloes.sun, x, y, 0.36, DEPTH.halo)
+      hang(this.haloes.spill, x, y, 0.26, DEPTH.burst)
       lights.sun.rotation.z = -arc * 0.25
-      this.halo.value.copy(tones.sun).lerp(tones.cloud, 0.25)
+      this.halo.value.copy(tones.sun).lerp(this.gold, 0.6)
     }
     this.moonlight.value = up > 8 ? 0 : smooth(Math.min(up, 8 - up) / 0.7) * (1 - 0.85 * w.cover) * (1 - 0.5 * w.mist)
     lights.moon.visible = this.haloes.moon.visible = this.moonlight.value > 0.002
     if (lights.moon.visible) {
       const [x, y] = ride((up / 8) * Math.PI)
+      if (dt > 0) this.moonPace = Math.abs(x - this.moonX) < 0.2 ? (x - this.moonX) / (dt * hurry(speed)) : 0
       this.moonX = x
       hang(lights.moon, x, y, 1.2, DEPTH.sun)
       hang(this.haloes.moon, x, y, 0.26, DEPTH.halo)
     }
-    this.celebrate(dt, lights.shells, smooth(Math.min(up, 5 - up) / 0.6) * (1 - 0.7 * w.cover), lift, hang)
+    this.celebrate(dt * hurry(speed), lights.shells, smooth(Math.min(up, 5 - up) / 0.6) * (1 - 0.7 * w.cover), lift, hang)
 
     if (own) {
       const low = (1 - Math.max(0, Math.sin(arc))) ** 1.5 * (1 - now.night)
@@ -500,8 +523,10 @@ export class Sky {
         shell.wait = 0.6 + Math.random() * 3
         // Clear of the tabs at the left and the status chips at the right.
         shell.x = (-0.4 + Math.random() * 0.62) * this.camera.aspect
-        // Nor in front of the moon.
-        if (Math.abs(shell.x - this.moonX) < 0.2) shell.x = this.moonX + (shell.x < this.moonX ? -0.2 : 0.2)
+        // Nor in front of the moon, now or by the time it has gone out: when the game races, so does she.
+        const later = this.moonX + this.moonPace * (climb + open + fade)
+        const [from, to] = [Math.min(this.moonX, later) - 0.2, Math.max(this.moonX, later) + 0.2]
+        if (shell.x > from && shell.x < to) shell.x = (shell.x - from < to - shell.x && from > -0.42 * this.camera.aspect) || to > 0.3 * this.camera.aspect ? from : to
         shell.y = 0.385 + Math.random() * 0.03
         shell.size = 0.06 + Math.random() * 0.03
         shell.head = Math.floor(Math.random() * shell.heads.length)

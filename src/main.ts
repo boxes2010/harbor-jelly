@@ -13,7 +13,7 @@ import { GOODS, Game, HULL_PAINTS, TOWN, UPGRADES, type GoodsId, type Port, type
 import { Terminal, type Target } from './sim/terminal'
 import { payout, windfall } from './sound'
 import { hourAt } from './sim/clock'
-import { Sky, WEATHERS, forecast, type WeatherName } from './sky'
+import { Sky, WEATHERS, forecast, type WeatherName, hurry } from './sky'
 import { LIGHT } from './style'
 import { PANEL, UI, type Look } from './ui'
 import { Water } from './water'
@@ -294,9 +294,10 @@ function update(dt: number): void {
   scenery(dt)
 }
 
-// Everything round the port that is only there to be looked at.
-function scenery(dt: number): void {
+// Everything round the port that is only there to be looked at. `played` is how much of the game's own time went by in it.
+function scenery(dt: number, played = dt): void {
   time += dt
+  const speed = dt > 0 ? played / dt : 1
   const here = worldOf(game.port)
   // Days that pass in seconds would only flicker, so the sky is held at noon.
   const racing = game.speed >= 100
@@ -306,7 +307,7 @@ function scenery(dt: number): void {
     : fixedWeather ?? (racing ? 'fair' : undefined) ?? forecast(game.time, here.port.def.look, game.ports.indexOf(here.port))
   sky.update(dt, fixedHour ?? (racing ? 13 : hourAt(game.time)), WEATHERS[weather], {
     x: cam.x, span: cam.tall * camera.aspect, tall: cam.tall, shift: cam.shift,
-  }, here.water, here.port.def.look, here.art, skyOver !== here.port)
+  }, here.water, here.port.def.look, here.art, skyOver !== here.port, speed)
   skyOver = here.port
   const storm = sky.weather.gloom > 0.5
   if (time > nextRipple) {
@@ -335,7 +336,7 @@ function scenery(dt: number): void {
     town.light.visible = town.lamp.visible = !own
     town.beam.group.position.copy(own ? city.lantern : town.lamp.position)
   }
-  town.beam.update(dt)
+  town.beam.update(dt * hurry(speed))
   town.lamp.rotation.y += dt * 0.9
   for (const spinner of town.spinners) spinner.object.rotation.z += dt * spinner.speed
   for (const f of [...here.harbor.floaters, ...town.floaters]) {
@@ -594,8 +595,9 @@ renderer.setAnimationLoop((now) => {
   const moment = Math.min(elapsed, 0.05)
   if (game.speed === 1) update(moment)
   else {
-    ui.pace(rush(moment * game.speed, BUDGET), elapsed)
-    scenery(moment)
+    const played = rush(moment * game.speed, BUDGET)
+    ui.pace(played, elapsed)
+    scenery(moment, played)
   }
   ui.frame(elapsed)
   fx.locate(worldOf(game.port).terminal.previewSpot)

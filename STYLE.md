@@ -112,6 +112,8 @@ which bakes it into a few meshes; only parts that move on their own stay separat
   Nothing flashes: a firework climbs, opens, droops and fades over some five seconds, always as a whole.
 - At dusk the lamps come up and windows light in two lots (`pane()` in `src/kit.ts`); coloured signal lamps
   always burn. Gulls fly off for the night and the jellies glow brighter.
+- The sun itself glows, like a lamp made of jelly: white-hot at the heart, the light coming out through its petals and running a
+  little over its edges and over clouds and hills near it. No rays and no bright patch behind it. The moon has only a quiet halo.
 - After dark every lamp has a soft halo of its own colour, tall lamps throw a pool of light, ships' lamps streak the water and
   the lighthouse sweeps its beam round (`src/gleam.ts`). The lamp stays small; only the air round it glows. Turn it down before
   it hides what it stands on.
