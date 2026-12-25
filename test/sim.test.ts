@@ -494,6 +494,25 @@ test('each port earns for itself while the game is closed', () => {
   expect(loaded.company - before[2]).toBeCloseTo(21600 * COMPANY_SHARE, -2)
 })
 
+test('a sleep with the game open is paid like time with it closed, and does not count as a pace of earning', () => {
+  const { game, port, run } = sim()
+  run(300)
+  const { rate, money } = port
+  expect(rate).toBeGreaterThan(0)
+  game.absence(60)
+  expect(port.money).toBe(money)
+  expect(game.awayNote).toBe('')
+  game.absence(3600)
+  expect(port.money - money).toBeCloseTo(rate * 1800 * (1 - COMPANY_SHARE), -1)
+  expect(game.awayNote).not.toBe('')
+  // Never more than eight hours of it.
+  const before = port.money
+  game.absence(48 * 3600)
+  expect(port.money - before).toBeCloseTo(rate * 4 * 3600 * (1 - COMPANY_SHARE), -1)
+  run(60)
+  expect(port.rate).toBeLessThan(rate * 3)
+})
+
 test('a save from when the ports shared one purse keeps its cash, at the port on screen', () => {
   const game = new Game()
   game.save()

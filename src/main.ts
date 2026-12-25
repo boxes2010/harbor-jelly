@@ -478,10 +478,20 @@ if (params.has('fps')) {
 
 if (params.has('speed')) game.speed = Number(params.get('speed'))
 let last = performance.now()
+// The time of day at the last frame. The frame clock may stand still while the computer sleeps, but this does not.
+let seen = Date.now()
 renderer.setAnimationLoop((now) => {
   const elapsed = (now - last) / 1000
   if (elapsed < FRAME - 0.002 || document.hidden) return
   last = now
+  // Time with no frames at all, because the computer slept or the strip was hidden, counts as the game being closed.
+  const gone = (Date.now() - seen) / 1000
+  seen = Date.now()
+  game.absence(gone)
+  if (game.awayNote) {
+    events.announce(game.awayNote)
+    save()
+  }
   const moment = Math.min(elapsed, 0.05)
   if (game.speed === 1) update(moment)
   else {

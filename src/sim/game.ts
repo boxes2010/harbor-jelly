@@ -797,6 +797,11 @@ export class Port {
     this.earnedMark = earned
   }
 
+  // Money that did not come from trade has come in: it must not be taken for a pace of earning.
+  regauge(): void {
+    this.earnedMark = null
+  }
+
   // People who could take a new machine: applicants, and hands with nothing to work.
   get crews(): number {
     return this.applicants.length + this.workers.filter((worker) => !worker.post).length
@@ -1642,15 +1647,18 @@ export class Game {
     }))
   }
 
-  // The ports keep trading while the game is closed, each for itself: half their recent pace, for up to eight hours.
-  private absence(savedAt: number | undefined): void {
-    if (!savedAt) return
-    const away = Math.min((Date.now() - savedAt) / 1000, AWAY_CAP)
-    if (away < 120) return
+  // The ports keep trading while the game is closed or the computer sleeps, each for itself: half their recent pace,
+  // for up to eight hours. `seconds` is how long it has been. Says what came of it in `awayNote`, which is left
+  // empty when nothing did.
+  absence(seconds: number): void {
+    this.awayNote = ''
+    const away = Math.min(seconds, AWAY_CAP)
+    if (!(away >= 120)) return
     let sum = 0
     for (const port of this.owned) {
       const cleared = Math.max(0, Math.round(port.rate * away * AWAY_SHARE))
       this.earn(cleared, port)
+      port.regauge()
       sum += cleared
     }
     if (!sum) return
@@ -1683,7 +1691,7 @@ export class Game {
         for (const key of ['money', 'permits', 'stamps', 'rate'] as const) {
           if (data[key] !== undefined) game.port[key] = data[key]
         }
-        game.absence(data.savedAt)
+        if (data.savedAt) game.absence((Date.now() - data.savedAt) / 1000)
       }
     } catch {
       localStorage.removeItem(SAVE_KEY)
