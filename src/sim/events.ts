@@ -129,7 +129,12 @@ export class Events {
       bonus: this.strayBonus(port) * times, window, arrivedAt: this.game.time, contract: null, cargo: 'goods',
     }
   }
-  private strayBonus = (port: Port): number => 1200 + Math.round(port.stats.earned * 0.02)
+  // Half as much again as the best line signed here pays. It must not follow from what the port has earned so far: that
+  // counts what came in while the game was closed, which follows from the pace of earning, which this would push up.
+  private strayBonus = (port: Port): number => {
+    const best = Math.max(0, ...port.contracts.map((id) => port.contract(id).bonus))
+    return Math.round((1200 * port.size + 1.5 * best) / 10) * 10
+  }
 
   private storm({ port }: Site): PortEvent {
     const g = this.game

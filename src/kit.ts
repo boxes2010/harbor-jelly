@@ -3,12 +3,20 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { C, FINISH, FORM } from './style'
 
-// The cut block the port sits on. The quay runs west from the town, long enough for four berths, and past the
+// One unit is about 32 metres: a box is 0.08 high, a storey about 0.1, a car 0.135 long, someone out walking 0.055.
+// The ground the port sits on. The quay runs west from the town, long enough for four berths, and past the
 // last of them to the goods yard. The terminal's own roads and buildings lie between TERMINAL_X0 and TERMINAL_X1.
-export const BLOCK = { x0: -17, x1: 8, z0: -1.2, z1: 1.3 }
+// The town and the goods yard reach further back than the terminal does.
+export const BLOCK = { x0: -19, x1: 14.4, z0: -1.2, z1: 1.3 }
+export const TOWN_Z0 = -2.7
+// The town has built its quay out into the water, for a promenade.
+export const TOWN_FRONT = 0.2
+export const GOODS_Z0 = -1.75
 export const QUAY_Z = 0
 export const QUAY_TOP = 0.14
 export const SEABED = -0.25
+// How far down the quay wall goes, below the deepest dredging.
+export const FOOT = -0.6
 export const TERMINAL_X0 = -14.6
 export const TERMINAL_X1 = 3.9
 
@@ -21,6 +29,9 @@ export const LIVERIES: string[] = [
 // that a box is known for what it is wherever it stands.
 export const PLAIN = LIVERIES.length
 LIVERIES.push(C.steel, C.mint, C.signalYellow, C.rubber)
+// Last come the wares with a risk to them (`sim/wares.ts`), which have a shape of their own as well.
+export const WARES_FROM = LIVERIES.length
+LIVERIES.push(C.wrasse, C.brick, C.white, C.paleBlue, C.coral, C.jellyGlow, C.ochre, C.maroon)
 
 export const BOX_GEO = new RoundedBoxGeometry(BOX.l, BOX.h, BOX.w, FORM.cornerSegments, 0.012)
 

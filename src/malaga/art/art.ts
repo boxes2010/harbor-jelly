@@ -45,8 +45,8 @@ export interface Art {
   skin: Skin
   // The quay wall, the paving of the apron and the bottom of the sea: flat work goes in the inlay, solid
   // things in `g`, which is baked into one piece, and what moves or shines in `live`.
-  wall(flat: Inlay): void
-  apron(flat: Inlay, live: THREE.Group): void
+  wall(flat: Inlay, from: number, to: number): void
+  apron(flat: Inlay): void
   bed(flat: Inlay, g: THREE.Group, live: THREE.Group): void
   shoals: Shoal[]
   sky: {

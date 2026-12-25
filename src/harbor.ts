@@ -1,17 +1,19 @@
 import * as THREE from 'three/webgpu'
 import {
-  BLOCK, BOX, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X0, TERMINAL_X1,
+  BLOCK, BOX, FOOT, GOODS_Z0, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X0, TERMINAL_X1, TOWN_FRONT, TOWN_Z0,
   ball, bar, bulb, chip, cone, cyl, fuse, pane, prism, rand, rbox, slab, torus,
 } from './kit'
 import { QUAY_CRANE, YARD_CRANE } from './models/cranes'
 import { goodsGround, goodsSteps } from './models/goods'
 import { brickWarehouse, marineTower, sakura, stoneLantern } from './models/landmarks'
-import { buildTown, type Floater, type Town } from './models/town'
+import { buildTown, townGround, type Floater, type Town } from './models/town'
 import { PORTS, type Look, type PortDef } from './sim/game'
 import { APRON_Z, BAY_Z, BERTH_X, BOLLARDS, GROUND_Y, LANE_EAST, LANE_WEST, TUG_QUAY } from './sim/layout'
 import { AISLES, BLOCK_PITCH, YARD, YARD_SIZE } from './sim/yard'
 import { artOf, type Art } from './malaga/art'
 import { Inlay, submerge } from './malaga/art/inlay'
+import { BANK, DIG } from './seabed'
+import { COAST, car, coast, farShore } from './shore'
 import { C, FINISH } from './style'
 
 export type { Floater }
@@ -28,12 +30,14 @@ export interface Harbor {
   town: Town
   // The channel's buoys. The town's boats are the town's.
   floaters: Floater[]
+  // The bottom of the channel, which goes down as it is dredged.
+  dredge: (level: number) => void
 }
 
 const LENGTH = BLOCK.x1 - BLOCK.x0
 // About four stones and a dozen weed blades to every unit of seabed.
-const STONES = Math.round(LENGTH * 4.4)
-const WEEDS = Math.round(LENGTH * 2.5) * 5
+const STONES = Math.round(LENGTH * 7)
+const WEEDS = Math.round(LENGTH * 4) * 5
 const PAINT = 0.0015
 const random = rand(7)
 
@@ -44,12 +48,11 @@ function paint(x0: number, x1: number, z0: number, z1: number, color: string, y 
 
 function ground(g: THREE.Group, art: Art | null): void {
   const skin = art?.skin ?? PLAIN
-  const { x0, x1, z0, z1 } = BLOCK
+  const { x0, x1, z0 } = BLOCK
   g.add(
-    slab(x0, x1, SEABED - 0.05, SEABED, z0, z1, skin.sand),
-    slab(x0, x1, SEABED - 0.1, SEABED - 0.05, z0, z1, skin.under),
-    slab(x0, TERMINAL_X1, SEABED, QUAY_TOP, z0, QUAY_Z, skin.apron),
-    slab(TERMINAL_X1, x1, SEABED, QUAY_TOP, z0, QUAY_Z, C.stone),
+    slab(x0, TERMINAL_X1, FOOT, QUAY_TOP, z0, QUAY_Z, skin.apron),
+    slab(x0, TERMINAL_X0, FOOT, GROUND_Y, GOODS_Z0, z0, skin.yard),
+    slab(TERMINAL_X1, x1, FOOT, QUAY_TOP, TOWN_Z0, TOWN_FRONT, C.stone),
     slab(x0, TERMINAL_X1, QUAY_TOP, GROUND_Y, z0, -0.69, skin.yard),
     slab(x0, TERMINAL_X1, QUAY_TOP, GROUND_Y, -0.69, -0.5, skin.road),
   )
@@ -57,7 +60,7 @@ function ground(g: THREE.Group, art: Art | null): void {
   for (let x = x0 + 1.13; x < TERMINAL_X1; x += 1.13) g.add(paint(x - 0.004, x + 0.004, -0.5, -0.052, skin.joint, QUAY_TOP))
 
   // Quay wall: steel sheet piling under a concrete cap, coping stones along the edge.
-  if (!art) for (let x = x0 + 0.07; x < TERMINAL_X1; x += 0.14) g.add(chip(0.075, 0.32, 0.024, C.steel, x, -0.09, QUAY_Z + 0.004))
+  if (!art) for (let x = x0 + 0.07; x < TERMINAL_X1; x += 0.14) g.add(chip(0.075, 0.66, 0.024, C.steel, x, -0.26, QUAY_Z + 0.004))
   for (let x = x0; x < TERMINAL_X1 - 0.01; x += 1.85) {
     const length = Math.min(1.84, TERMINAL_X1 - x)
     g.add(rbox(length, 0.07, 0.034, skin.coping, x + length / 2, 0.104, QUAY_Z + 0.008, 0.008))
@@ -87,7 +90,7 @@ function ground(g: THREE.Group, art: Art | null): void {
       for (let y = -0.08; y < 0.13; y += 0.035) g.add(chip(0.04, 0.006, 0.006, C.signalYellow, berth + end, y, QUAY_Z + 0.03))
     }
   }
-  if (!art) for (let x = x0 + 0.4; x < x1; x += 0.5) {
+  if (!art) for (let x = x0 + 0.4; x < TERMINAL_X1; x += 0.5) {
     const crust = ball(0.02 + random() * 0.015, random() < 0.5 ? C.mussel : C.moss, x + random() * 0.3, -0.06 - random() * 0.15, QUAY_Z + 0.014)
     crust.scale.z = 0.4
     g.add(crust)
@@ -225,12 +228,10 @@ function terminal(g: THREE.Group, def: PortDef, skin: Art['skin']): void {
   const dish = ball(0.022, C.white, 0.235, 0.41, -0.04)
   dish.scale.set(0.35, 1, 1)
   office.add(dish)
-  office.position.set(3.4, GROUND_Y, -0.98)
+  office.position.set(3.47, GROUND_Y, -1.02)
+  office.scale.setScalar(1.45)
   g.add(office)
-  for (const [x, z, color] of [[3.04, -1.06, C.pink], [3.04, -0.97, C.teal], [3.04, -0.88, C.cream]] as const) {
-    g.add(rbox(0.075, 0.022, 0.04, color, x, GROUND_Y + 0.02, z, 0.008), rbox(0.04, 0.02, 0.036, C.glass, x - 0.004, GROUND_Y + 0.038, z, 0.007))
-    for (const dx of [-0.022, 0.022]) g.add(chip(0.016, 0.016, 0.044, C.rubber, x + dx, GROUND_Y + 0.01, z))
-  }
+  for (const [z, color] of [[-1.12, C.pink], [-1.02, C.teal], [-0.92, C.cream]] as const) g.add(car(color, 3.07, GROUND_Y, z))
 
   // The gate: a sign bridge over the road and a fence along the boundary with the town.
   // Trucks come in on the yard side and leave on the quay side.
@@ -310,7 +311,7 @@ function seabed(group: THREE.Group, g: THREE.Group): void {
   for (let i = 0; i < STONES; i++) {
     const s = 0.012 + random() * 0.025
     m.compose(
-      new THREE.Vector3(BLOCK.x0 + 0.2 + random() * (LENGTH - 0.4), SEABED + s * 0.3, QUAY_Z + 0.06 + random() * 0.9),
+      new THREE.Vector3(BLOCK.x0 + 0.2 + random() * (LENGTH - 0.4), SEABED + s * 0.3, QUAY_Z + 0.06 + random() * 1.7),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(random() * 6, random() * 6, 0)),
       new THREE.Vector3(s, s * 0.6, s),
     )
@@ -328,7 +329,7 @@ function seabed(group: THREE.Group, g: THREE.Group): void {
   for (let i = 0; i < WEEDS; i++) {
     const tuft = Math.floor(i / 5)
     const tx = BLOCK.x0 + 0.3 + ((tuft * 0.618) % 1) * (LENGTH - 0.6)
-    const tz = QUAY_Z + 0.5 + ((tuft * 0.377) % 1) * 0.45
+    const tz = QUAY_Z + 0.5 + ((tuft * 0.377) % 1) * 1.3
     const hgt = 0.04 + random() * 0.08
     m.compose(
       new THREE.Vector3(tx + (random() - 0.5) * 0.05, SEABED + hgt / 2, tz + (random() - 0.5) * 0.05),
@@ -365,20 +366,31 @@ export function buildHarbor(def: PortDef): Harbor {
   ground(still, art)
   terminal(still, def, art?.skin ?? PLAIN)
   still.add(goodsGround())
+  // Everything on the bottom of the channel hangs from this.
+  const bottom = new THREE.Group()
+  const sand = art?.skin.sand ?? C.sand
+  const floor = new THREE.Group()
+  floor.add(slab(BLOCK.x0 - COAST, BLOCK.x1 + COAST, SEABED - 0.05, SEABED, QUAY_Z - 0.1, BANK.shelf - 0.02, sand))
+  group.add(bottom, farShore(style, sand))
+  still.add(coast(style, art?.skin.coping ?? C.stone, art?.skin.yard ?? C.asphalt))
   if (art) {
     const wall = new Inlay('wall', QUAY_Z + 0.003)
+    const front = new Inlay('wall', TOWN_FRONT + 0.003)
     const apron = new Inlay('floor', QUAY_TOP + 0.0004)
     const bed = new Inlay('floor', SEABED + 0.0006)
     const live = new THREE.Group()
     const sunk = new THREE.Group()
-    art.wall(wall)
-    art.apron(apron, live)
+    art.wall(wall, BLOCK.x0, TERMINAL_X1)
+    art.wall(front, TERMINAL_X1, BLOCK.x1)
+    art.apron(apron)
     art.bed(bed, sunk, live)
-    group.add(submerge(fuse(sunk)), wall.build(true), apron.build(), bed.build(true), live)
-  } else seabed(group, still)
+    bottom.add(submerge(fuse(sunk)), bed.build(true), live)
+    group.add(wall.build(true), front.build(true), apron.build())
+  } else seabed(bottom, floor)
+  bottom.add(fuse(floor))
   group.add(fuse(still), ...BERTH_X.map((_, berth) => numeral(berth, art ? 0.004 : 0.001)))
 
-  const town = buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def), def.city, !!art)
+  const town = def.city ? townGround() : buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def))
   town.add(goodsSteps())
   group.add(town.group)
   const floaters: Floater[] = []
@@ -392,5 +404,5 @@ export function buildHarbor(def: PortDef): Harbor {
     object.scale.setScalar(0.8)
     floaters.push({ object, x, z: BLOCK.z1 - 0.025, span: 0.04 })
   }
-  return { group, floaters, town }
+  return { group, floaters, town, dredge: (level) => void (bottom.position.y = -level * DIG) }
 }

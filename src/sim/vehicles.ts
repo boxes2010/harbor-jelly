@@ -18,6 +18,9 @@ interface Rect { x0: number; x1: number; z0: number; z1: number }
 const PLACE_Z: Record<Place, number> = { bay: BAY_Z, quay: APRON_Z }
 // Half the length and width of a vehicle, and the room kept between two of them.
 const HALF = 0.15
+// Where the town's road is clear of the gate, and how much faster traffic goes on it.
+const OPEN_ROAD = GATE_OUT.to + 0.9
+const OPEN_PACE = 1.9
 const WIDE = 0.043
 const GAP = 0.03
 // Two vehicles need their places at least this far apart.
@@ -239,7 +242,8 @@ export class Vehicle {
 
   // Returns true once it has arrived.
   protected drive(dt: number): boolean {
-    let budget = this.speed * dt
+    // On the open road through the town there is nothing to slow down for.
+    let budget = this.speed * dt * (this.group.position.x > OPEN_ROAD ? OPEN_PACE : 1)
     const p = this.group.position
     const before = p.x + p.z
     const held = this.blocker

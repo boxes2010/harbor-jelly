@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu'
 import {
-  BLOCK, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X1,
+  BLOCK, FOOT, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X1, TOWN_FRONT, TOWN_Z0,
   ball, bar, bulb, chip, cone, cyl, fuse, glow, hull, mat, pane, prism, rand, rbox, slab,
 } from '../kit'
 import { TOWN, type GoodsId, type Look, type TownId } from '../sim/game'
+import { car as motor, tree as plant } from '../shore'
 import { C } from '../style'
 import {
   barge, bicycle, bigWheel, bundBlock, canalHouse, carpPole, cityHall, cubeHouses, customsHouse, decoBlock, derrick,
@@ -149,15 +150,45 @@ const FAMOUS: Look[] = ['rotterdam', 'yokohama', 'losangeles', 'shanghai']
 const TERRACE = 0.22
 const WALL_Z = -0.72
 const ROAD = { z0: -0.41, z1: -0.2 }
+// Where a point of the small layout comes to stand: things behind the road grow back from it, and those before it out
+// over the water.
+const onGround = (at: number, axis: 'x' | 'y' | 'z'): number =>
+  axis === 'x' ? TERMINAL_X1 + (at - TERMINAL_X1) * GROWN : axis === 'y' ? QUAY_TOP + (at - QUAY_TOP) * GROWN
+    : at <= ROAD.z0 ? ROAD.z0 + (at - ROAD.z0) * GROWN : ROAD.z1 + (at - ROAD.z1) * GROWN
+// Enlarges one thing where it stands. What floats grows less, and keeps clear of the channel.
+function enlarge(object: THREE.Object3D): void {
+  const { x, y, z } = object.position
+  if (z > 0) {
+    object.position.set(onGround(x, 'x'), y * AFLOAT, TOWN_FRONT + z * 0.85)
+    object.scale.multiplyScalar(AFLOAT)
+    return
+  }
+  object.position.set(onGround(x, 'x'), onGround(y, 'y'), onGround(z, 'z'))
+  object.scale.multiplyScalar(GROWN)
+}
+// The road through the town with its pavements, and the paved front along the water.
+function streets(g: THREE.Group): void {
+  const [W, E, Y] = [TERMINAL_X1, BLOCK.x1, QUAY_TOP]
+  g.add(
+    slab(W, E, Y, Y + 0.004, ROAD.z0, ROAD.z1, C.asphalt), slab(W, E, Y, Y + 0.003, ROAD.z1 + 0.012, TOWN_FRONT, C.cobble),
+    slab(W + 0.55, E, Y, Y + 0.009, ROAD.z0 - 0.012, ROAD.z0, C.stone), slab(W, E, Y, Y + 0.009, ROAD.z1, ROAD.z1 + 0.012, C.stone),
+    slab(W - 0.01, W + 0.02, FOOT, QUAY_TOP + 0.006, 0, TOWN_FRONT, C.stone),
+  )
+  for (let x = W + 0.08; x < E - 0.2; x += 0.34) g.add(slab(x, x + 0.15, Y + 0.004, Y + 0.0055, -0.309, -0.301, C.white))
+  for (let x = W + 0.01; x < E - 0.2; x += 0.51) g.add(chip(0.5, 0.024, 0.07, C.cream, x + 0.25, Y + 0.008, TOWN_FRONT - 0.026))
+}
 const PEOPLE = [C.signalBlue, C.faluRed, C.ochre, C.teal, C.violet, C.cream, C.berry, C.green]
 
 // The town east of the terminal: a waterfront street of wharf houses round a market square, an upper
 // row on the terrace behind, a jetty of small boats and a lighthouse on the mole at the harbour mouth.
 // `variant` lays out another town of the same look, for harbours that share one.
 // Everything is laid out at once, so chance puts each thing in the same spot however far the town has come.
-// `bare` leaves out what a town with designs of its own puts there itself: the first houses, the cars and the lighthouse.
-// `walled` leaves out the harbour wall, for a port with an art of its own.
-export function buildTown(style: Look, variant = 0, bare = false, walled = false): Town {
+// The things are modelled on a small scale, where a storey is 0.07, and enlarged by `GROWN` as they are set down, so that
+// they stand right beside a box. `LAYOUT_E` is the east end of the town on that small scale.
+const GROWN = 1.8
+const AFLOAT = 1.4
+const LAYOUT_E = 8
+export function buildTown(style: Look, variant = 0): Town {
   const look = LOOKS[style]
   const random = rand(SEEDS[style] + variant * 101)
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]
@@ -182,31 +213,35 @@ export function buildTown(style: Look, variant = 0, bare = false, walled = false
     g.add(model)
   }
   const W = TERMINAL_X1
-  const E = BLOCK.x1
+  const E = LAYOUT_E
   const Y = QUAY_TOP
 
-  g.add(
-    slab(W + 0.5, E, Y, TERRACE, BLOCK.z0, WALL_Z, look.land),
-    slab(W + 0.5, E, Y, TERRACE + 0.014, WALL_Z, WALL_Z + 0.022, C.stone),
-    slab(W + 0.488, W + 0.51, Y, TERRACE + 0.014, BLOCK.z0, WALL_Z + 0.022, C.stone),
-    slab(W, E, Y, Y + 0.004, ROAD.z0, ROAD.z1, C.asphalt),
-    slab(W, W + 0.488, Y, Y + 0.004, WALL_Z + 0.022, ROAD.z0, C.asphalt),
-    slab(W + 0.51, E, Y, Y + 0.003, WALL_Z + 0.022, ROAD.z0 - 0.012, C.cobble),
-    slab(W, E, Y, Y + 0.003, ROAD.z1 + 0.012, QUAY_Z, C.cobble),
-    slab(W + 0.51, E, Y, Y + 0.009, ROAD.z0 - 0.012, ROAD.z0, C.stone),
-    slab(W, E, Y, Y + 0.009, ROAD.z1, ROAD.z1 + 0.012, C.stone),
-  )
-  for (let x = W + 0.08; x < E - 0.1; x += 0.24) g.add(slab(x, x + 0.1, Y + 0.004, Y + 0.0055, -0.308, -0.302, C.white))
-
-  // The old harbour wall: courses of dressed stone under a coping.
-  for (let row = 0; row < 6; row++) {
-    const y = Y - 0.045 - row * 0.066
-    for (let x = W + (row % 2 ? 0.02 : 0.12); x < E - 0.1; x += 0.205) {
-      const color = random() < 0.5 ? C.stone : C.rock
-      if (!walled) g.add(chip(0.19, 0.056, 0.02, color, x + 0.095, y, QUAY_Z + 0.004))
+  // The ground is laid at its full size, and only what stands on it is enlarged.
+  const base = new THREE.Group()
+  {
+    const [E, up, wall] = [BLOCK.x1, onGround(TERRACE, 'y'), onGround(WALL_Z, 'z')]
+    streets(base)
+    base.add(
+      slab(W + 0.88, E, Y, up, TOWN_Z0, wall, look.land), slab(W + 0.88, E, Y, up + 0.02, wall, wall + 0.035, C.stone),
+      slab(W + 0.86, W + 0.9, Y, up + 0.02, TOWN_Z0, wall + 0.035, C.stone),
+      slab(W + 0.9, E, Y, Y + 0.003, wall + 0.035, ROAD.z0 - 0.012, C.cobble), slab(W, W + 0.88, Y, Y + 0.004, TOWN_Z0, ROAD.z0, C.asphalt),
+    )
+    // The old harbour wall: courses of dressed stone under a coping.
+    for (let row = 0; row < 7; row++) for (let x = W + (row % 2 ? 0.02 : 0.18); x < E - 0.1; x += 0.31) {
+      base.add(chip(0.29, 0.08, 0.02, (row * 7 + Math.round(x * 13)) % 3 ? C.stone : C.rock, x + 0.14, Y - 0.06 - row * 0.092, TOWN_FRONT + 0.004))
     }
+    // A park at the east end and a belt of trees along the back, where the town leaves off.
+    const chance = rand(SEEDS[style] + 5)
+    const kind = look.palms ? 'palm' : style === 'nordic' ? 'pine' : 'round'
+    const edge = onGround(LAYOUT_E, 'x')
+    for (let x = W + 1.1; x < E - 0.2; x += 0.2 + chance() * 0.2) base.add(plant(chance() < 0.7 ? 'round' : kind, x, up, -2.05 - chance() * 0.5, 0.2 + chance() * 0.12, chance))
+    base.add(slab(edge + 0.35, E - 0.75, up, up + 0.004, -1.9, -1.1, C.leafLight))
+    for (const [x0, x1, z0, z1] of [[edge + 0.4, E - 0.8, -1.86, -1.85], [edge + 0.4, E - 0.8, -1.15, -1.14], [edge + 0.4, edge + 0.41, -1.86, -1.14], [E - 0.81, E - 0.8, -1.86, -1.14], [(edge + E - 0.4) / 2 - 0.005, (edge + E - 0.4) / 2 + 0.005, -1.86, -1.14]]) {
+      base.add(slab(x0, x1, up + 0.004, up + 0.006, z0, z1, C.white))
+    }
+    for (const x of [edge + 0.4, E - 0.8]) for (const z of [-1.62, -1.38]) base.add(cyl(0.005, 0.005, 0.09, C.white, x, up + 0.045, z, 6), chip(0.008, 0.008, 0.25, C.white, x, up + 0.09, -1.5))
+    for (let x = edge + 0.1; x < E - 0.2; x += 0.32) base.add(plant(chance() < 0.5 ? kind : 'round', x, Y, -0.75 + (chance() - 0.5) * 0.25, 0.2 + chance() * 0.1, chance))
   }
-  for (let x = W + 0.01; x < E - 0.2; x += 0.41) g.add(chip(0.4, 0.02, 0.06, C.cream, x + 0.2, Y + 0.008, QUAY_Z - 0.022))
 
   // Most windows have someone at home after dark; some come on later than others and a few stay dark.
   const home = rand(53)
@@ -746,7 +781,7 @@ export function buildTown(style: Look, variant = 0, bare = false, walled = false
   for (let k = 0; k < 3; k++) cafe(SQUARE.x1 + 0.5 + k * 0.11, k % 2 ? C.amber : C.teal)
   lot(null)
   for (let x = W + 1.5; x < E - 0.4; x += 0.5 + random() * 0.5) {
-    if (bare || (x > SQUARE.x0 - 0.1 && x < SQUARE.x1 + 0.1)) continue
+    if ((x > SQUARE.x0 - 0.1 && x < SQUARE.x1 + 0.1)) continue
     car(x, -0.445, pick([C.teal, C.cream, C.berry, C.amber, C.paleBlue, C.faluRed]))
   }
 
@@ -788,12 +823,15 @@ export function buildTown(style: Look, variant = 0, bare = false, walled = false
 
   // The jetty: planks on piles, with the town's boats alongside.
   const jetty = cx - 0.55
-  g.add(rbox(0.1, 0.012, 0.44, C.timber, jetty, 0.07, 0.2, 0.004), rbox(0.36, 0.012, 0.09, C.timber, jetty, 0.07, 0.4, 0.004))
-  for (let i = 0; i < 3; i++) g.add(chip(0.1, 0.012, 0.03, C.timber, jetty, 0.082 + i * 0.016, 0.03 - i * 0.022))
+  const pier = new THREE.Group()
+  pier.add(rbox(0.1, 0.012, 0.44, C.timber, 0, 0.07, 0.2, 0.004), rbox(0.36, 0.012, 0.09, C.timber, 0, 0.07, 0.4, 0.004))
+  for (let i = 0; i < 3; i++) pier.add(chip(0.1, 0.012, 0.03, C.timber, 0, 0.082 + i * 0.016, 0.03 - i * 0.022))
   for (const [x, z] of [[-0.04, 0.1], [0.04, 0.1], [-0.04, 0.26], [0.04, 0.26], [-0.16, 0.4], [0.16, 0.4], [-0.04, 0.42], [0.04, 0.42]]) {
-    g.add(cyl(0.01, 0.01, 0.36, C.timberDark, jetty + x, -0.1, z, 8))
+    pier.add(cyl(0.01, 0.01, 0.62, C.timberDark, x, -0.23, z, 8))
   }
-  g.add(cyl(0.006, 0.008, 0.1, C.white, jetty + 0.16, 0.126, 0.42, 8), bulb(0.01, C.lampGreen, jetty + 0.16, 0.184, 0.42, 2))
+  pier.add(cyl(0.006, 0.008, 0.1, C.white, 0.16, 0.126, 0.42, 8), bulb(0.01, C.lampGreen, 0.16, 0.184, 0.42, 2))
+  pier.position.set(jetty, 0, 0.001)
+  g.add(pier)
   const boat = (x: number, z: number, turn: number, build: (b: THREE.Group) => void): void => {
     const inner = new THREE.Group()
     build(inner)
@@ -849,19 +887,8 @@ export function buildTown(style: Look, variant = 0, bare = false, walled = false
 
   // The mole at the harbour mouth, and the lighthouse on it.
   lot(null)
-  const rock = new THREE.DodecahedronGeometry(1, 1)
   const moleX = E - 0.42
-  for (let i = 0; i < 26; i++) {
-    const s = 0.05 + random() * 0.06
-    const stone = new THREE.Mesh(rock, mat(i % 3 ? C.stone : C.steel, 0.95))
-    const z = 0.03 + random() * 0.4
-    stone.position.set(moleX + (random() - 0.5) * 0.5, SEABED + 0.02 + random() * (0.22 + (z < 0.34 ? 0.1 : 0)), z)
-    stone.scale.set(s, s * 0.7, s)
-    stone.rotation.set(random() * 6, random() * 6, 0)
-    stone.castShadow = true
-    stone.receiveShadow = true
-    g.add(stone)
-  }
+  mole(base, onGround(moleX, 'x'), random)
   const light = new THREE.Group()
   light.add(cyl(0.1, 0.12, 0.14, C.concrete, 0, -0.03, 0))
   look.bands.forEach((c, i) => {
@@ -874,17 +901,25 @@ export function buildTown(style: Look, variant = 0, bare = false, walled = false
     cone(0.046, 0.05, look.cap, 0, 0.495, 0, 20),
     chip(0.022, 0.04, 0.008, look.door, 0, 0.06, 0.068),
   )
-  light.position.set(moleX, 0.1, 0.2)
-  if (!bare) g.add(light)
+  light.position.set(moleX, 0.12, 0.2)
+  g.add(light)
   const lamp = new THREE.Group()
   lamp.add(bulb(0.016, C.lampWhite, 0.036, 0, 0, 3))
-  lamp.position.set(moleX, 0.54, 0.2)
+  lamp.position.set(moleX, 0.56, 0.2)
+
+  for (const one of lots) for (const object of [...one.still.children, ...one.loose]) enlarge(object)
+  for (const { floaters } of lots) for (const floater of floaters) {
+    enlarge(floater.object)
+    Object.assign(floater, { x: floater.object.position.x, z: floater.object.position.z, span: floater.span * AFLOAT })
+  }
+  enlarge(lamp)
+  lots[0].still.add(base)
 
   // Shares the things in each place out evenly over its steps. A few stand there from the first day.
   const steps = new Map<string, Step>()
   for (const place of [null, ...TOWN.map(({ id }) => id)]) {
     const here = lots.filter((one) => one.place === place)
-    const given = place === 'homes' ? (bare ? 0 : 2) : place === 'landmarks' && famous ? 1 : 0
+    const given = place === 'homes' ? 2 : place === 'landmarks' && famous ? 1 : 0
     const most = TOWN.find(({ id }) => id === place)?.max ?? 0
     const sorted = here.map((one, i) => ({
       one, step: i < given || !most ? 0 : 1 + Math.floor(((i - given) * most) / Math.max(most, here.length - given)),
@@ -899,7 +934,97 @@ export function buildTown(style: Look, variant = 0, bare = false, walled = false
       })
     }
   }
-  return new Town(steps, lamp, bare ? new THREE.Group().add(fuse(new THREE.Group().add(light))) : null)
+  return new Town(steps, lamp)
+}
+
+// The rocks at the harbour mouth, on which a lighthouse stands.
+function mole(g: THREE.Group, x: number, random: () => number): void {
+  const rock = new THREE.DodecahedronGeometry(1, 1)
+  g.add(cyl(0.26, 0.3, 0.7, C.stone, x, -0.24, TOWN_FRONT + 0.12, 20))
+  for (let i = 0; i < 54; i++) {
+    const s = 0.07 + random() * 0.07
+    const turn = random() * Math.PI
+    const reach = 0.27 + random() * 0.1
+    const stone = new THREE.Mesh(rock, mat(i % 3 ? C.stone : C.steel, 0.95))
+    stone.position.set(x + Math.cos(turn) * reach * 1.1, -0.42 + random() * 0.46, TOWN_FRONT + 0.1 + Math.sin(turn) * reach)
+    stone.scale.set(s, s * 0.75, s)
+    stone.rotation.set(random() * 6, random() * 6, 0)
+    stone.castShadow = stone.receiveShadow = true
+    g.add(stone)
+  }
+}
+
+// How the ground of a town with designs of its own lies: the row along the street, the terrace behind it, and the water
+// the boats lie in. Things can be set down anywhere on these.
+export const SITE = {
+  front: { x0: 4.8, x1: 14.15, z0: -1.22, z1: -0.54 }, upper: { x0: 4.0, x1: 14.3, z0: -2.66, z1: -1.33 }, sea: { x0: 4.2, x1: 12.9, z0: 0.24, z1: 0.62 },
+  // Kept clear: the steps up to the terrace.
+  steps: { x: 9.42, w: 0.46 }, ground: QUAY_TOP + 0.003, terrace: 0.34, lighthouse: [13.62, 0.13, TOWN_FRONT + 0.12] as [number, number, number],
+}
+
+// The bare streets of such a town. Everything that stands in them is put there by `city.ts`.
+export function townGround(): Town {
+  const g = new THREE.Group()
+  const { front, upper, steps, terrace } = SITE
+  const [W, E, Y] = [TERMINAL_X1, BLOCK.x1, QUAY_TOP]
+  const wall = -1.29
+  const chance = rand(19)
+  streets(g)
+  g.add(
+    slab(W, W + 0.86, Y, Y + 0.004, wall, ROAD.z0, C.asphalt), slab(W + 0.86, E, Y, Y + 0.003, wall, ROAD.z0 - 0.012, C.cobble),
+    slab(W + 0.02, E, Y, terrace, TOWN_Z0, wall, C.sand), slab(W, E, Y, terrace + 0.03, wall, wall + 0.035, C.cream), slab(W, W + 0.03, Y, terrace + 0.03, TOWN_Z0, wall, C.cream),
+    // Lanes of paler stone across the terrace and behind the front row.
+    slab(upper.x0, E, terrace, terrace + 0.003, wall - 0.08, wall - 0.02, C.cobble), slab(front.x0, E, Y + 0.003, Y + 0.005, -1.27, -1.2, C.stone),
+  )
+  // Niches along the terrace wall, and flowers over the top of it.
+  for (let x = W + 0.95; x < E - 0.2; x += 0.27) {
+    if (Math.abs(x - steps.x) < steps.w / 2 + 0.05) continue
+    g.add(chip(0.13, 0.12, 0.01, C.ochre, x, Y + 0.075, wall + 0.036))
+    if (chance() < 0.5) for (let k = 0; k < 4; k++) g.add(ball(0.018 + chance() * 0.012, [C.berry, C.leaf, C.coral, C.leafLight][k], x - 0.05 + k * 0.035, terrace + 0.025 - (k % 2) * 0.02, wall + 0.035))
+  }
+  for (let i = 0; i < 8; i++) g.add(chip(steps.w - 0.08, 0.026, 0.045, i % 2 ? C.cream : C.stone, steps.x, Y + 0.013 + i * 0.025, wall + 0.24 - i * 0.03))
+  for (const side of [-1, 1]) g.add(rbox(0.04, 0.24, 0.26, C.cream, steps.x + side * (steps.w / 2 - 0.02), Y + 0.12, wall + 0.12, 0.008))
+
+  // The old warehouse between the gate and the town.
+  const mill = new THREE.Group()
+  mill.add(rbox(0.72, 0.3, 0.44, C.brick, 0, 0.15, 0, 0.014))
+  for (let i = 0; i < 3; i++) {
+    const tooth = prism([[-0.12, 0], [-0.12, 0.09], [0.12, 0]], 0.46, C.slate, 0.008)
+    tooth.position.set(-0.24 + i * 0.24, 0.3, 0)
+    mill.add(tooth)
+  }
+  for (const x of [-0.2, 0.14]) mill.add(chip(0.15, 0.14, 0.012, C.timberDark, x, 0.075, 0.222), chip(0.17, 0.018, 0.016, C.cream, x, 0.155, 0.222))
+  for (let k = 0; k < 6; k++) mill.add(pane(0.06, 0.05, 0.01, -0.29 + k * 0.116, 0.235, 0.221, k % 2 === 0))
+  mill.add(cyl(0.028, 0.045, 0.62, C.brick, 0.27, 0.31, -0.12, 14), cyl(0.034, 0.034, 0.03, C.iron, 0.27, 0.63, -0.12, 14))
+  mill.position.set(W + 0.42, Y, -1.05)
+  g.add(mill)
+
+  // Cars along the kerb, trees between and behind the houses.
+  const paints = [C.teal, C.cream, C.berry, C.amber, C.paleBlue, C.faluRed, C.white]
+  for (let x = W + 1.1; x < E - 0.5; x += 0.18 + chance() * 0.5) if (Math.abs(x - steps.x) > 0.3) g.add(motor(paints[Math.floor(chance() * 7)], x, Y + 0.003, -0.462))
+  for (let x = W + 1.0; x < E - 0.2; x += 0.3 + chance() * 0.3) {
+    if (Math.abs(x - steps.x) > 0.35) g.add(plant(chance() < 0.4 ? 'palm' : 'round', x, Y, -1.12, 0.2 + chance() * 0.06, chance))
+  }
+  for (let x = W + 0.2; x < E; x += 0.16 + chance() * 0.16) g.add(plant(chance() < 0.25 ? 'palm' : 'round', x, terrace, -2.6 + chance() * 0.06, 0.24 + chance() * 0.16, chance))
+
+  // Two jetties for the boats, and the rocks the lighthouse stands on.
+  for (const x of [6.35, 9.95]) {
+    g.add(rbox(0.13, 0.016, 0.42, C.timber, x, 0.09, TOWN_FRONT + 0.21, 0.005))
+    for (const dx of [-0.055, 0.055]) for (const z of [0.1, 0.26, 0.4]) g.add(cyl(0.013, 0.013, 0.66, C.timberDark, x + dx, -0.2, TOWN_FRONT + z, 8))
+  }
+  mole(g, SITE.lighthouse[0], chance)
+
+  const light = new THREE.Group()
+  const bands = LOOKS.sunbelt.bands
+  light.add(cyl(0.15, 0.17, 0.05, C.concrete, 0, 0.025, 0))
+  bands.forEach((c, i) => light.add(cyl(0.095 - i * 0.012, 0.107 - i * 0.012, 0.14, c, 0, 0.12 + i * 0.14, 0, 28)))
+  light.add(cyl(0.085, 0.085, 0.018, C.iron, 0, 0.62, 0, 28), new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 20), glow(C.lampWarm, 0.9)).translateY(0.67), cone(0.065, 0.07, C.signalBlue, 0, 0.745, 0, 20))
+  const lighthouse = fuse(new THREE.Group().add(light))
+  lighthouse.position.set(...SITE.lighthouse)
+  const lamp = new THREE.Group().add(bulb(0.022, C.lampWhite, 0.05, 0, 0, 3))
+  lamp.position.set(SITE.lighthouse[0], SITE.lighthouse[1] + 0.67, SITE.lighthouse[2])
+  const only: Step = { place: null, step: 0, still: fuse(g), loose: [], floaters: [], spinners: [] }
+  return new Town(new Map([['null0', only]]), lamp, new THREE.Group().add(lighthouse))
 }
 
 // A cat, sitting up or curled asleep. Bigger beside the people than a real one, or nobody would ever see it.

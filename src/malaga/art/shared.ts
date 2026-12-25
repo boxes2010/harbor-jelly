@@ -2,12 +2,16 @@ import * as THREE from 'three/webgpu'
 import { positionGeometry, positionLocal, sin, time, vec3 } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { BLOCK, SEABED, ball, fuse, mat, rand } from '../../kit'
+import { BANK } from '../../seabed'
+import { COAST } from '../../shore'
 import { cut, move, ring, type Point } from './inlay'
 
 export const WEST = BLOCK.x0
 export const EAST = BLOCK.x1
+// The sea floor runs on past the ends of the block, and out to the bank.
+export const SEA = { x0: WEST - COAST, x1: EAST + COAST, z1: BANK.edge + 0.1 }
 // Between the berths, where the ladders are.
-export const SEAMS = [1.15, -2.65, -5.95, -9.25, -12.6, -15.4]
+export const SEAMS = [1.15, -2.65, -5.95, -9.25, -12.6, -15.4, 6.6, 9.2, 11.8]
 
 // A slow wander from 0 to 1 over the ground, for where things grow and gather.
 export const drift = (x: number, z: number, seed = 0): number =>
@@ -100,8 +104,8 @@ export function meadow(colors: string[], blades: number, tall: [number, number],
   const color = new THREE.Color()
   let n = 0
   for (let tries = 0; n < blades && tries < blades * 40; tries++) {
-    const x = WEST + 0.1 + random() * (EAST - WEST - 0.2)
-    const z = 0.1 + random() * 1.15
+    const x = SEA.x0 + 2 + random() * (SEA.x1 - SEA.x0 - 4)
+    const z = 0.1 + random() * 1.75
     if (!where(x, z)) continue
     place.position.set(x, SEABED - 0.004, z)
     place.rotation.set((random() - 0.5) * 0.3, random() * 6.3, (random() - 0.5) * 0.5)

@@ -18,7 +18,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   `demo` (replays the money effects on a loop), `ports=2` (own every port), `port=1` or `port=shanghai` (own
   that port and start on it), `typhoon=<seconds>` (brings the next typhoon that near),
   `wide` (start on the whole-port view), `x=<n>` (start the close view at that point along the quay),
-  `fps` (log the work per frame), `permits=<n>`, `pick=<kind>:<n>` (as if that thing were clicked: `berth:0`,
+  `fps=<seconds>` (log the work per frame, once that long has gone by: a full town takes some 15 s to go up), `permits=<n>`, `pick=<kind>:<n>` (as if that thing were clicked: `berth:0`,
   `site:1`, `block:9`, `plot:3`, `tractors`, `gate`, `channel`). `hover` also takes a place: `hover=crane@0`.
   `god` starts in god mode. `zoom=<n>` brings the close view n times nearer, for looking at models (use it with
   `HARBOR_HEIGHT=800`). `flat` draws without contact shading. `hour=<0 to 24>` and
@@ -27,6 +27,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   cranes at each berth. `yards=shipyard,repair,navy` opens the next stretches of quay as those yards (not with
   `levels=max`, which opens them all as container berths) and `gangs=3` gives each that many gangs.
   `town=<n>` takes every place in the town that many steps (at Málaga, that many levels, and from 8 every sight and cat too), and `goods=<n>` every building in the goods yard.
+  `wares=peaches,coffee` deals in those goods from the market, both ways (`WareId` in `sim/wares.ts`).
   `fleet=2` gives the port on screen that many ships of its own, due in from sea one after another.
   `rush` puts a rush job on offer (after any `ff`; it needs a second berth), and `rush=1` takes it on.
 - `HARBOR_SHOT_AT=<ms>` moves the screenshot time, `HARBOR_WIDTH=<px>` narrows the window, `HARBOR_HEIGHT=<px>`
@@ -95,6 +96,15 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   town's share: $3,500 a minute with no goods, then $4,400, $6,300, $10,300 and $18,500 as each building is finished.
   The whole yard costs about $37 million at the smallest ports, worked out (not simulated) at some 52 hours of a full
   port's takings.
+- The market (`src/sim/wares.ts`, `Port.trade`) sells licences for eight goods with a risk to them, and the player says which are
+  taken in and which are sent out just now: two each way at most (`WARES_AT_ONCE`), each filling a tenth of the boxes that way,
+  ordinary ones first. Each has one way to go wrong, and the simulation keeps every one: `late` is held on the ship
+  (`Ship.held`) and paid only if she leaves in time, `price` swings by the minute (`market`), `heavy` slows the crane (`HEFTY`)
+  and so makes ships late, `breaks` drops one in `DROPS.one` at the port's cost, never past what cash it has. Each travels in a box
+  of its own shape (`models/wares.ts`). Measured at Jelly Sound: three berths and four lines bring in $2,050 a minute, $2,220
+  with peaches, $2,500 with peaches and coffee, $3,400 with marble and glassware; at a port already behind, marble takes ships
+  late from 25% to 34%. A finished port goes from $17,200 to $25,700 with flowers and perfume and $33,500 with bells and
+  paintings. So the first licence is paid back in some four hours, the last pair in some forty-five.
 - A new port's price (`Game.portPrice`) goes up with the number of ports the company has. The first few are cheap;
   after that it keeps step with the ports paying for it, so the wait for the next one never shrinks to nothing.
 - A new player picks a harbour marked `start` in `PORTS` (`Game.begin`). Famous harbours are never marked.
@@ -121,10 +131,11 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   a second berth and `URGENT.trust` reliability; none is offered that a typhoon or the tide would spoil, and no
   event starts while one is under way. Closing the game never loses one: she comes in again with her whole time to
   run. Her pay is kept out of `Port.rate` (`Port.regauge`), or one job would be paid for all over again as time away.
-  `Terminal.reckon` tells the player how long she would take. Measured over three simulated hours at each of five
-  kinds of port: taken blindly about 7 in 10 are done in time, and about 19 in 20 by a player who heeds the
-  estimate, whose takings rise by half at a young port, by a fifth at a full one, and hardly at all at one already
-  too busy for its gate. Measure again before changing the terms.
+  `Terminal.reckon` tells the player how long she would take, slow cargo counted in. The stake makes three wins in five the
+  break-even. Measured: at a young port 11 in 20 taken blindly are done in time, which loses money (×3 8 in 10, ×5 1 in 3); taking
+  only those the estimate gives a seventh to spare, 74 out of 74 were, at a young and at a middling port. A finished port
+  lost none of 27 even blindly, and its takings rose by four fifths. So the risk is gone once a port is fast, and for anyone who
+  reads the estimate: the terms are due a second look. Measure again before changing them.
 - A stretch of quay is a yard, and a yard does one thing at a time (`Port.yards`): it is a container berth, or
   one of the `WORKS` in `game.ts`: a shipyard, a repair dock, a naval base or a ferry terminal. The first berth
   is always a container berth. Other yards have gangs (`Port.gangs`, the `fitter` trade) instead of cranes, and
@@ -161,6 +172,9 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   `ENGINES` or `FITS`.
 - Never let a rule lock the player in. Late ships earn no stamps, so the advice offers dropping a line, and the
   Ships tab says how busy the berths would get before a line is signed.
+- Never work a payment out from what a port has earned so far (`stats.earned`): time away counts in it and is itself paid by the
+  pace of earning, so the two drive each other up. A diverted ship's bonus once did, and one save came to be paid $715 million
+  for 52 minutes. Time away is also held to what a full quay could have moved (`FULL_QUAY`).
 - God mode (`Game.god`, a switch in the settings) makes every price free: nothing is short and nothing is
   deducted, so real balances are untouched. Prerequisites still apply. Keep it working when adding a resource:
   `Game.lacks` and `Game.pay` are the only two places that need to know.
@@ -203,7 +217,17 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 
 ## Layout
 
-- `src/sim/` is the game: `terminal.ts` runs one port, `game.ts` holds the company's money and a `Port` for each terminal (cash, permits, levels, contracts, reliability, record) plus the save, `events.ts` the rare decisions, plus `ship.ts` (six size classes from `layout.ts`, `SIZES`), `crane.ts` (quay cranes), `gantry.ts` (yard cranes, one lift at a time per block), `vehicles.ts`, `yard.ts`.
+- `src/sim/` is the game: `terminal.ts` runs one port, `game.ts` holds the company's money and a `Port` for each terminal (cash, permits, levels, contracts, reliability, record) plus the save, `events.ts` the rare decisions, plus `ship.ts` (seven size classes from `layout.ts`, `SIZES`; ask `afloat` and `deepest` which a channel takes), `crane.ts` (quay cranes), `gantry.ts` (yard cranes, one lift at a time per block), `vehicles.ts`, `yard.ts`.
+- Everything is to one scale: a unit is about 32 metres, so a box is 0.08 high, a storey about 0.1, a car 0.135 long and
+  someone walking 0.055. The designs in `town.ts`, `goods.ts` and `src/malaga/` are drawn smaller and enlarged as they are set
+  down (`GROWN`, `SCALE`, `SIGHT_SCALE`), sights far more than houses. Check anything new against a box on a truck.
+- A small ship is still long enough for the cranes a berth has: with feeders a bay shorter than they are, a middling port
+  earned an eighth less, because only one crane at a time could reach her. Measure before shortening a class.
+- A ship on her way out gathers speed by where she is (`CLEAR` in `ship.ts`), not by how far the port goes on after the
+  terminal, and trucks go faster on the open road (`OPEN_ROAD`). A longer block must not slow the channel or the gate.
+- Across the water is the far shore (`src/shore.ts`), so that the whole-port view is full to its lower edge; the land goes on
+  to both sides as well. `src/seabed.ts` says where the bank is. Dredging lowers the channel's floor and darkens its water
+  (`Harbor.dredge`, `Water.dredge`), part of a step at a time as the dredger works along.
 - A port is one long block (`BLOCK` in `src/kit.ts`), the terminal between `TERMINAL_X0` and `TERMINAL_X1` with the goods
   yard west of it and the town east, with four berths (`BERTH_X`) and twelve yard blocks, more than
   the strip shows at once. There are two views: close up, dragged along the quay, and the whole port. While the
@@ -240,6 +264,9 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   drafts by kind, and the ones redrawn in more detail in `finer*.ts`, which take the drafts' place. The models use many small parts,
   so only the thing being looked at gets its full model and the rest a light one (`detail` in `fine.ts`), and a town goes up a
   few things a frame. Measure the frame rate with `town=8` after adding a design.
+- The player can move what stands in that town (`City.grab`, `drag`, `drop`; the Move button on a thing's page). `Thing.at` keeps
+  where it was put, and a thing without one stands on its own plot. Dropped on another, the two change places if they fit. What
+  is new always gets its own plot, and whatever had been moved onto that goes home (`tidy`). Olives grow where a sight is to come.
 - `src/models/` is what things look like, kept apart from how they behave: `ships.ts` (hull, house and gear for
   each design of each class), `cranes.ts` (quay crane generations, yard crane tiers, trolley and spreader),
   `vehicles.ts` (tractors, trucks, gate booth, docker, tug), `vessels.ts` (the craft that come to the other
@@ -254,7 +281,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   yard crane follows its speed level (`tierOf` in `terminal.ts`, at the levels each model file lists: `DRIVES`, `GANTRIES`,
   `TRACTORS`, `RIGS`, `BOOTHS`), a quay crane's switch houses follow the crane drives until it is replaced altogether, it stands
   taller for deeper ships and more boxes on the hook (`Terminal.reach`), tugs at the service quay are `levels.tug`.
-- Boxes on a ship's deck and in the yard are instanced meshes, redrawn when the load changes.
+- Boxes on a ship's deck and in the yard are instanced meshes (`Stock` in `boxes.ts`), redrawn when the load changes.
 - `src/sim/ghost.ts` draws blueprints: `Terminal.preview(id)` shows what an upgrade would build.
 - `src/fx.ts` is money feedback (flying coins, floating amounts; a bonus of `WINDFALL` or more is written in
   gold, counted up and showered with coins), `src/icons.ts` the card pictures.

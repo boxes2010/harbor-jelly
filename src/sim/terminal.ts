@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BLOCK, BOX, QUAY_TOP, TERMINAL_X0, TERMINAL_X1, rbox } from '../kit'
+import { BLOCK, BOX, GOODS_Z0, QUAY_TOP, TERMINAL_X0, TERMINAL_X1, TOWN_Z0, rbox } from '../kit'
 import { DRIVES, GANTRIES } from '../models/cranes'
 import { BOOTHS, RIGS, TRACTORS, barrier, booth, docker, signalMast } from '../models/vehicles'
 import { C } from '../style'
@@ -11,9 +11,10 @@ import { Dredger } from './dredger'
 import { CARGO, GOODS, PACE, RETAINER_FLOOR, STAGE_PAY, STEP, TOWN, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type GoodsId, type TownId, type UpgradeId } from './game'
 import { Gantry, type Lift } from './gantry'
 import { blueprint, outline, pulse } from './ghost'
+import { DROPS, HEFTY, wareIn } from './wares'
 import {
-  APRON_Z, BAY_Z, BERTH_X, CLASSES, DECK, GATE_STOP_X, GATE_X, GROUND_Y, LANE_Z,
-  SIZES, TOWN_IN_Z, TRUCK_SPAWN_X, TUG_QUAY, deepest, type ClassId,
+  APRON_Z, BAY_Z, BERTH_X, CLASSES, GATE_STOP_X, GATE_X, GROUND_Y, LANE_Z,
+  SIZES, TOWN_IN_Z, TRUCK_SPAWN_X, TUG_QUAY, afloat, deckOf, deepest, type ClassId,
 } from './layout'
 import { shipBody } from '../models/ships'
 import { LIFT, yardFixture, type Fixture } from '../models/vessels'
@@ -37,7 +38,7 @@ const TRAMPS = ['WANDERER', 'OSPREY', 'DRIFTWOOD', 'CORMORANT', 'SALTWIND', 'LOD
 const TRAMP_HULLS = [C.berry, C.navy, C.tealDeep, C.maroon, C.iron]
 // How many boxes a ship of each size brings when she comes off the timetable, least and most.
 const TRAMP_LOAD: Record<ClassId, [number, number]> = {
-  feeder: [6, 14], panamax: [20, 40], neo: [40, 70], mega: [70, 110], malacca: [100, 150], titan: [140, 200],
+  coaster: [5, 9], feeder: [8, 16], panamax: [20, 40], neo: [40, 70], mega: [70, 110], malacca: [100, 150], titan: [140, 200],
 }
 // Rush jobs: a ship with boxes to be landed by the hour, for a port with a second berth. She pays nothing by the box:
 // all of it comes as she leaves in time, `times` over what as many boxes have lately been bringing in here, and the
@@ -77,7 +78,7 @@ const BERTH_REACH = 1.62
 // Where the pointer stops meaning the quay and starts meaning the yard road, and where the gate area begins.
 const ROAD_EDGE = -0.48
 const GATE_AREA = 2.97
-const OFFICE = { x: 3.4, z: -0.98, w: 0.4, d: 0.26 }
+const OFFICE = { x: 3.52, z: -1.02, w: 0.7, d: 0.34 }
 const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GROUND_Y)
 const SEA = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 
@@ -172,6 +173,8 @@ export class Terminal {
   readonly flow = { landed: 0, shipped: 0, gateIn: 0, gateOut: 0 }
   // Hooks for the interface: a box was paid for, a ship left, something new was built.
   onPay: (at: THREE.Vector3, amount: number) => void = () => {}
+  // Something fragile was dropped, and the port has paid for it.
+  onLoss: (at: THREE.Vector3, amount: number) => void = () => {}
   onDeparture: (at: THREE.Vector3, bonus: number, onTime: boolean, permit: boolean, note: string) => void = () => {}
   onBuilt: (at: THREE.Vector3) => void = () => {}
   // The model of one step in the town, for its blueprint. The town is scenery, so the terminal has to ask for it.
@@ -252,10 +255,9 @@ export class Terminal {
   constructor(private game: Game, readonly port: Port, private water: Water) {
     this.ships = BERTH_X.map((x) => new Ship(x, water, (liveries) => port.paint(liveries, random)))
     for (const ship of this.ships) this.group.add(ship.group)
-    // Trucks drive on past the end of the block, so they are cut off where it is cut.
+    // Trucks drive on into the hill, so they are cut off at the mouth of the tunnel.
     this.roadside.clippingPlanes = [new THREE.Plane(new THREE.Vector3(-1, 0, 0), BLOCK.x1)]
-    this.seaway.clippingPlanes = [new THREE.Plane(new THREE.Vector3(1, 0, 0), -BLOCK.x0), ...this.roadside.clippingPlanes]
-    this.dredged = port.levels.dredge
+        this.dredged = port.levels.dredge
     this.group.add(this.yard.mesh, this.ghosts, this.pads, this.roadside, this.seaway, this.masts, this.smoke.mesh)
     this.yard.load = (block) => this.gantries.get(block)?.pending ?? 0
     for (const [x, z, side, lane] of [[TERMINAL_X1 - 0.02, BAY_Z - 0.068, 1, BAY_Z], [TERMINAL_X1, -0.272, -1, -0.335]]) {
@@ -313,6 +315,11 @@ export class Terminal {
 
   get held(): boolean {
     return this.game.time < this.port.holdUntil
+  }
+
+  // How deep the channel is, in steps of dredging, part of a step while the dredger is at it.
+  get depth(): number {
+    return this.dredged + (this.dredger?.share ?? 0)
   }
 
   get dredging(): boolean {
@@ -421,13 +428,13 @@ export class Terminal {
   private ask(): void {
     const g = this.game
     const port = this.port
-    const sizes = SIZES.slice(0, 1 + port.levels.dredge)
+    const sizes = afloat(port.levels.dredge)
     const ship = sizes[Math.floor(this.roll() ** 1.6 * sizes.length)]
     const cargo = (Object.keys(CARGO) as CargoId[])[Math.floor(this.roll() * 3)]
     const [least, most] = TRAMP_LOAD[ship]
     const unload = Math.round(least + this.roll() * (most - least))
     const load = Math.round(unload * (0.5 + this.roll() * 0.4))
-    const fee = Math.round(port.def.contracts[0].fee * SPOT.premium * SPOT.fee[cargo])
+    const fee = Math.round(port.fee * SPOT.premium * SPOT.fee[cargo])
     const boxes = unload + load
     this.requests.push({
       id: ++this.asked,
@@ -455,7 +462,7 @@ export class Terminal {
   private get perBox(): number {
     const { port } = this
     return this.moved > 10 ? this.grossed / this.moved
-      : port.def.contracts[0].fee * SPOT.premium * (port.worth + SPOT.bonus) * port.appeal
+      : port.fee * SPOT.premium * (port.worth + SPOT.bonus) * port.appeal
   }
 
   // A rush job comes up, if the port can take one on: never two at once, nor one that a typhoon or the tide would spoil.
@@ -466,7 +473,7 @@ export class Terminal {
     const again = now || this.nextUrgent > 0
     this.nextUrgent = g.time + (URGENT.gap[0] + this.roll() * (URGENT.gap[1] - URGENT.gap[0])) / port.errands
     if (!again || !port.levels.berth || port.reliability < URGENT.trust || port.urgent || this.urgent) return
-    const sizes = SIZES.slice(0, 1 + port.levels.dredge).filter((size) => !this.tideBound.includes(size))
+    const sizes = afloat(port.levels.dredge).filter((size) => size !== 'coaster' && !this.tideBound.includes(size))
     const ship = sizes[Math.floor(this.roll() ** 0.7 * sizes.length)]
     const cargo = (Object.keys(CARGO) as CargoId[])[Math.floor(this.roll() * 3)]
     const [least, most] = TRAMP_LOAD[ship]
@@ -525,11 +532,13 @@ export class Terminal {
     const quays = port.quays
     const team = quays.reduce((sum, berth) => sum + port.cranes[berth], 0) / quays.length
     const each = (berth: number) => (pace * team) / Math.max(1, port.cranes[berth])
+    // About half the time a box takes is on the crane, which is the half that slow cargo draws out.
+    const slow = 1 + (CARGO[call.cargo].heft - 1) / 2
     const waits = quays.map((berth) => {
       const ship = this.ships[berth]
       const left = ship.stage === 'away' ? 0 : ship.stage === 'depart' || ship.stage === 'cast' ? 15
         : 20 + (ship.importsLeft + ship.loadTarget - ship.loaded) * each(berth)
-      return { left, own: 40 + 0.5 * (call.unload + call.load) * each(berth) }
+      return { left, own: 40 + 0.5 * (call.unload + call.load) * each(berth) * slow }
     })
     const next = waits.sort((a, b) => a.left - b.left || a.own - b.own)[0]
     return next.left + next.own
@@ -782,8 +791,8 @@ export class Terminal {
     }
 
     const at = new THREE.Vector3()
-    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x > TERMINAL_X1 + 0.5 && at.x <= BLOCK.x1) return { kind: 'town' }
-    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x >= BLOCK.x0 && at.x < TERMINAL_X0) return { kind: 'goods' }
+    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= TOWN_Z0 && at.x > TERMINAL_X1 + 0.5 && at.x <= BLOCK.x1) return { kind: 'town' }
+    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= GOODS_Z0 && at.x >= BLOCK.x0 && at.x < TERMINAL_X0) return { kind: 'goods' }
     if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x >= BLOCK.x0 && at.x <= TERMINAL_X1) {
       if (at.z < YARD.rowZ0 + 0.05) {
         const block = this.blockAt(at.x)
@@ -1033,7 +1042,7 @@ export class Terminal {
   // How much taller than the first ones the quay cranes have to stand.
   private get reach(): number {
     const { levels } = this.port
-    const deck = DECK + deepest(levels.dredge).tiers * BOX.h
+    const deck = deckOf(deepest(levels.dredge)) + deepest(levels.dredge).tiers * BOX.h
     return Math.max(0, Math.round((deck + BOX.h * (1 + levels.spreader) + FIRST_CRANES.air - FIRST_CRANES.carry) * 100) / 100)
   }
 
@@ -1234,11 +1243,26 @@ export class Terminal {
   }
 
   // What is in a box that comes in by road, or stood in the yard when the port opened.
-  private anyBox = (): number => this.port.paint(CARGO.goods.liveries, random)
+  private anyBox = (): number => this.port.paint(CARGO.goods.liveries, random, 'out')
 
   private paid(task: CraneTask, crane: Crane, colors: number[]): void {
-    const amount = task.ship.call!.fee * this.port.appeal * colors.reduce((sum, color) => sum + this.port.worthOf(color), 0)
-      * (task.ship.call!.cargo === 'food' ? 1 + this.port.boost('atarazanas') : 1)
+    const each = task.ship.call!.fee * this.port.appeal * (task.ship.call!.cargo === 'food' ? 1 + this.port.boost('atarazanas') : 1)
+    let amount = 0
+    let lost = 0
+    for (const color of colors) {
+      const pays = each * this.port.worthOf(color)
+      const risk = wareIn(color)?.risk
+      if (risk === 'breaks' && random() < 1 / DROPS.one) lost += pays * DROPS.costs
+      else if (risk === 'late') task.ship.held += pays
+      else amount += pays
+    }
+    if (lost) {
+      // No accident ever puts a port in debt.
+      lost = Math.min(lost, Math.max(0, this.port.money))
+      this.game.earn(-lost, this.port)
+      this.grossed -= lost
+      this.onLoss(crane.hook, lost)
+    }
     const own = this.game.fleet.find((vessel) => vessel.id === task.ship.call!.own)
     if (own) own.earned += amount
     this.game.earn(amount, this.port)
@@ -1265,6 +1289,7 @@ export class Terminal {
     this.season()
     this.port.train(dt)
     this.payClock += dt
+    this.port.trade.clock += dt
     if (this.payClock >= PAYDAY) {
       this.payClock -= PAYDAY
       const amount = this.game.payWages(this.port)
@@ -1639,6 +1664,15 @@ export class Terminal {
     // A ship that came for work pays for it as she leaves: the whole price, or what the stage payments left.
     const fee = call.work ? Math.round(call.fee * (1 - ship.stagesPaid * STAGE_PAY) * this.port.appeal) : 0
     if (fee) g.earn(fee, this.port)
+    const own = g.fleet.find((vessel) => vessel.id === call.own)
+    // What was to be paid for only if she left on time.
+    const fresh = onTime ? Math.round(ship.held) : 0
+    const spoilt = !onTime && ship.held > 0
+    if (fresh) {
+      g.earn(fresh, this.port)
+      this.grossed += fresh
+      if (own) own.earned += fresh
+    }
     if (onTime) {
       g.earn(reward.sum, this.port)
       if (!call.work) this.grossed += reward.sum
@@ -1655,7 +1689,6 @@ export class Terminal {
       g.commission(this.port, keel.design)
       delete this.port.keels[this.ships.indexOf(ship)]
     }
-    const own = g.fleet.find((vessel) => vessel.id === call.own)
     if (own) {
       const cost = g.voyageCost(own)
       g.earn(-cost, this.port)
@@ -1679,9 +1712,9 @@ export class Terminal {
     if (pardoned) this.port.stats.late++
     else this.port.score(onTime)
     if (fee && !onTime) this.onPay(ship.deck, fee)
-    const note = !call.urgent ? (onTime ? reward.note : '') : onTime ? `Rush ×${call.urgent.times}` : 'Stake lost'
+    const note = !call.urgent ? (onTime ? reward.note : spoilt ? 'Cargo spoilt' : '') : onTime ? `Rush ×${call.urgent.times}` : 'Stake lost'
     const permit = !pardoned && this.port.stamp(onTime)
-    this.onDeparture(ship.deck, won || (onTime ? reward.sum : -fine) + fee, onTime, permit, pardoned && !call.urgent ? 'Late, but forgiven' : note)
+    this.onDeparture(ship.deck, (won || (onTime ? reward.sum : -fine) + fee) + fresh, onTime, permit, pardoned && !call.urgent && !spoilt ? 'Late, but forgiven' : note)
     ship.castOff()
   }
 
@@ -1712,7 +1745,8 @@ export class Terminal {
     {
       const ship = this.ships[crane.berth]
       if (ship.stage !== 'work' || (!crane.manned && !crane.task && !crane.next)) return
-      const heft = CARGO[ship.call!.cargo].heft
+      // Something heavy on the hook slows the whole lift.
+      const weight = (colors: number[]) => Math.max(CARGO[ship.call!.cargo].heft, colors.some((color) => wareIn(color)?.risk === 'heavy') ? HEFTY : 1)
       const reachable = (x: number) => crane.canStart(x, this.cranes, i)
 
       if (crane.task) {
@@ -1742,7 +1776,7 @@ export class Terminal {
       if (unload !== null) {
         const { trip, hook } = this.capacity
         const picks = this.bay(ship, unload, trip, hook, (col) => ship.importsOn(col))
-        crane.start({ kind: 'unload', ship, picks, x: ship.colX(unload), carrier: null, heft })
+        crane.start({ kind: 'unload', ship, picks, x: ship.colX(unload), carrier: null, heft: weight(picks.flatMap(({ col, count }) => ship.topmost(col, count))) })
         return
       }
       crane.wants = null
@@ -1762,7 +1796,7 @@ export class Terminal {
         const picks = this.bay(ship, load, next.cargo.length, this.capacity.hook, (col) => ship.roomOn(col))
         this.claims.set(next, [{ x, place: 'quay' }])
         next.bring(x)
-        crane.start({ kind: 'load', ship, picks, x, carrier: next, heft })
+        crane.start({ kind: 'load', ship, picks, x, carrier: next, heft: weight(next.cargo.map((box) => box.userData.color as number)) })
         if (picks.reduce((sum, { count }) => sum + count, 0) === next.cargo.length) crane.next = null
         return
       }
@@ -1785,7 +1819,7 @@ export class Terminal {
       const stackX = this.yard.colX(found[0].ref.col)
       this.assign(carrier, x, stackX)
       carrier.fetchExport(x, found, stackX)
-      crane.start({ kind: 'load', ship, picks: this.bay(ship, load, found.length, hook, (col) => ship.roomOn(col)), x, carrier, heft })
+      crane.start({ kind: 'load', ship, picks: this.bay(ship, load, found.length, hook, (col) => ship.roomOn(col)), x, carrier, heft: weight(found.map(({ box }) => box.color)) })
     }
   }
 

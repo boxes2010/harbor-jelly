@@ -1,13 +1,14 @@
 import * as THREE from 'three/webgpu'
-import { BLOCK, BOX, BOX_GEO, LIVERIES, QUAY_TOP, cyl, smooth, stretch } from '../kit'
+import { BLOCK, BOX, QUAY_TOP, TERMINAL_X1, cyl, smooth, stretch } from '../kit'
 import { bayXs, rigFor, shipBody } from '../models/ships'
 import { hurryFlags } from '../models/signals'
 import { LIFT, VESSELS, vesselBody, type Size } from '../models/vessels'
 import { C, FINISH } from '../style'
 import type { Water } from '../water'
 import { CARGO, type CargoId, type VesselId, type Works } from './game'
+import { Stock } from './boxes'
 import {
-  BERTH_X, BOLLARDS, CLASSES, DECK, LANE_Z, OFF_EAST, OFF_WEST, ROW_PITCH, bollardNear, type ClassId, type ShipClass,
+  BERTH_X, BOLLARDS, CLASSES, LANE_Z, OFF_EAST, OFF_WEST, ROW_PITCH, bollardNear, deckOf, type ClassId, type ShipClass,
 } from './layout'
 import { random } from './random'
 
@@ -56,10 +57,13 @@ export type Stage = 'away' | 'arrive' | 'berth' | 'work' | 'cast' | 'depart'
 interface Column { through: number; imports: number; exports: number }
 
 const SIDE_TIME = 4
+// A ship on her way out gathers speed all the way: this is how fast she has gone on average by `CLEAR`, just past the
+// terminal. How much farther it is to the end of the port makes no difference to how soon the channel is free.
 const CRUISE = 0.9
+const CLEAR = TERMINAL_X1 + 5.7
 // The approach is a long way on a big port, so a ship makes most of it at sea speed:
 // a few seconds to slow down, plus the distance at this pace.
-const APPROACH = { settle: 5, speed: 2.4 }
+const APPROACH = { settle: 5, speed: 2.75 }
 
 export function berthZ(spec: { beam: number }): number {
   return 0.05 + spec.beam / 2
@@ -68,7 +72,7 @@ export function berthZ(spec: { beam: number }): number {
 // One size class as a berth shows it: the bodies of its designs, a nameplate and the boxes on deck.
 class Form {
   readonly group = new THREE.Group()
-  readonly boxes: THREE.InstancedMesh
+  readonly stock: Stock
   // The line's own colours, shared by every design of this class at this berth.
   readonly paint = {
     line: new THREE.MeshStandardMaterial({ roughness: FINISH.hull }),
@@ -96,18 +100,11 @@ class Form {
     )
     // A small craft carries her name lower, on a side that stands straight up.
     if (vessel && vessel !== 'coaster') plate.position.set(0, 0.052, spec.beam / 2 + 0.013)
-    else plate.position.set(-0.1, 0.1, spec.beam / 2 + 0.0255)
+    else plate.position.set(-spec.length * 0.04, spec.freeboard * 0.5, spec.beam / 2 + Math.min(spec.beam, spec.freeboard) * 0.12 + 0.0015)
     g.add(plate)
 
-    this.boxes = new THREE.InstancedMesh(
-      BOX_GEO, new THREE.MeshStandardMaterial({ roughness: FINISH.paint }), Math.max(1, spec.bays * spec.rows * spec.tiers),
-    )
-    this.boxes.setColorAt(0, new THREE.Color())
-    this.boxes.count = 0
-    this.boxes.castShadow = true
-    this.boxes.receiveShadow = true
-    this.boxes.frustumCulled = false
-    g.add(this.boxes)
+    this.stock = new Stock(spec.bays * spec.rows * spec.tiers)
+    g.add(this.stock.mesh)
     g.visible = false
   }
 
@@ -115,7 +112,7 @@ class Form {
     const { rows } = this.spec
     return new THREE.Vector3(
       this.bays[Math.floor(col / rows)],
-      DECK + BOX.h * (tier + 0.5),
+      deckOf(this.spec) + BOX.h * (tier + 0.5),
       ((col % rows) - (rows - 1) / 2) * ROW_PITCH,
     )
   }
@@ -159,6 +156,8 @@ export class Ship {
   unloaded = 0
   loaded = 0
   loadTarget = 0
+  // Pay for boxes that is only paid out if she leaves on time.
+  held = 0
   pendingLoads = 0
   starved = 0
   // Seconds of gang work done on a ship that came for work, and the stage payments made for one built here.
@@ -194,11 +193,11 @@ export class Ship {
   // `paint` picks what is in each box she brings, from the colours of her own cargo.
   constructor(readonly berthX: number, private water: Water, private paint: (liveries: number[]) => number) {
     this.group.clippingPlanes = [
-      new THREE.Plane(new THREE.Vector3(1, 0, 0), -BLOCK.x0),
-      new THREE.Plane(new THREE.Vector3(-1, 0, 0), BLOCK.x1),
+      new THREE.Plane(new THREE.Vector3(1, 0, 0), 4.5 - BLOCK.x0),
+      new THREE.Plane(new THREE.Vector3(-1, 0, 0), BLOCK.x1 + 4.5),
       this.unbuilt,
     ]
-    this.form = this.sized('feeder')
+    this.form = this.sized('coaster')
     this.group.add(...this.lines)
   }
 
@@ -233,7 +232,7 @@ export class Ship {
   }
 
   get deck(): THREE.Vector3 {
-    return new THREE.Vector3(this.pose.x, DECK + 0.25, this.pose.z)
+    return new THREE.Vector3(this.pose.x, deckOf(this.spec) + 0.25, this.pose.z)
   }
 
   private height(col: number): number {
@@ -243,22 +242,14 @@ export class Ship {
 
   // Redraw the boxes on deck after the load has changed.
   private draw(): void {
-    const { boxes } = this.form
-    const m = new THREE.Matrix4()
-    const color = new THREE.Color()
-    let n = 0
-    this.cols.forEach((_, col) => {
-      for (let tier = 0; tier < this.height(col); tier++) {
-        const p = this.form.local(col, tier)
-        boxes.setMatrixAt(n, m.makeTranslation(p.x, p.y, p.z))
-        boxes.setColorAt(n, color.set(LIVERIES[this.tints[col][tier]]))
-        n++
-      }
-    })
-    boxes.count = n
-    boxes.boundingSphere = null
-    boxes.instanceMatrix.needsUpdate = true
-    if (boxes.instanceColor) boxes.instanceColor.needsUpdate = true
+    this.form.stock.redraw((add) => this.cols.forEach((_, col) => {
+      for (let tier = 0; tier < this.height(col); tier++) add(this.tints[col][tier], this.form.local(col, tier))
+    }))
+  }
+
+  // What the boxes at the top of a stack are, before anyone lifts them.
+  topmost(col: number, count: number): number[] {
+    return this.tints[col].slice(Math.max(0, this.height(col) - count), this.height(col))
   }
 
   colX(col: number): number {
@@ -308,7 +299,7 @@ export class Ship {
     if (call.urgent && !this.flags) this.group.add((this.flags = hurryFlags()))
     if (this.flags) {
       this.flags.visible = call.urgent !== undefined
-      this.flags.position.set(this.spec.length / 2 - 0.2, DECK, this.spec.beam * 0.2)
+      this.flags.position.set(this.spec.length / 2 - 0.2, deckOf(this.spec), this.spec.beam * 0.2)
     }
     const { bays, rows, tiers } = this.spec
     this.cols = Array.from({ length: bays * rows }, () => ({ through: 0, imports: 0, exports: 0 }))
@@ -331,6 +322,7 @@ export class Ship {
     const { liveries } = CARGO[call.cargo]
     this.tints = this.cols.map(() => Array.from({ length: tiers }, () => this.paint(liveries)))
     this.draw()
+    this.held = 0
 
     this.pose = { x: OFF_WEST, z: LANE_Z }
     this.stage = 'arrive'
@@ -470,10 +462,10 @@ export class Ship {
         if (this.clock >= SIDE_TIME) this.next('depart')
         break
       case 'depart': {
-        const run = OFF_EAST - this.berthX
-        const t = Math.min(1, this.clock / (run / CRUISE))
-        this.pose.x = this.berthX + run * t * t
-        if (t >= 1) {
+        const run = CLEAR - this.berthX
+        const t = this.clock / (run / CRUISE)
+        this.pose.x = Math.min(OFF_EAST, this.berthX + run * t * t)
+        if (this.pose.x >= OFF_EAST) {
           this.next('away')
           this.group.visible = false
           result = 'gone'
@@ -530,7 +522,7 @@ export class Ship {
     this.lines.forEach((line, bow) => {
       line.visible = fast
       if (!fast) return
-      const from = new THREE.Vector3(bow ? end - 0.22 : -end + 0.04, DECK + (bow ? 0.03 : 0), -this.spec.beam * (bow ? 0.12 : 0.36))
+      const from = new THREE.Vector3(bow ? end - 0.22 : -end + 0.04, deckOf(this.spec) + (bow ? 0.03 : 0), -this.spec.beam * (bow ? 0.12 : 0.36))
       const post = bollardNear(x + (bow ? end + 0.2 : -end - 0.3))
       stretch(line, from, this.group.worldToLocal(new THREE.Vector3(post, QUAY_TOP + 0.03, BOLLARDS.z)))
     })

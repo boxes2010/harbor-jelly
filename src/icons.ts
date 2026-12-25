@@ -1,4 +1,5 @@
 import type { Look, UpgradeId } from './sim/game'
+import type { WareId } from './sim/wares'
 
 // Small pictures of the port's machines, drawn in the same blocky shapes and colours as the world.
 type Tone = string
@@ -319,3 +320,47 @@ const OWN_ICONS: Record<string, string> = {
   ),
 }
 export const portIcon = (def: { id: string; look: Look }): string => OWN_ICONS[def.id] ?? PORT_ICONS[def.look]
+
+// The wares with a risk to them.
+const leafy = (d: string) => `<path d="${d}" ${fill('leaf')}/>`
+export const WARE_ICONS: Record<WareId, string> = {
+  peaches: svg(
+    dot(11, 14, 7.4, 'wrasse') + dot(21, 13, 7.4, 'clay') + line('M21 6.4q-3.4 5 .4 12', 'coral', 1.2) + leafy('M20 6q2-5 8-4-1 5-8 4z')
+    + rect(3, 18, 26, 11, 1.6, 'ochre') + line('M4 22h24M4 26h24', 'timber', 1.3),
+  ),
+  coffee: svg(
+    `<path d="M7 9q9-3 18 0l2.4 14q.6 6-4.4 6H9q-5 0-4.4-6z" ${fill('cobble')} stroke="var(--c-stone)" stroke-width="1"/>` + rect(9, 4.4, 14, 5, 2.2, 'stone')
+    + `<ellipse cx="16" cy="19.4" rx="5.4" ry="6.6" ${fill('timberDark')}/>` + line('M16.8 13.6q-3 5.4-.4 11.4', 'cobble', 1.4),
+  ),
+  marble: svg(
+    `<path d="M4 12l7-6h17v14l-6 7H4z" ${fill('white')} ${edge}/>` + line('M4 12h18v15M22 12l6-6', 'gullGrey', 1.4) + line('M7 16q4 1 6 5t6 3M9 9.4q5 0 8-2', 'stone', 1.2)
+    + rect(2, 26, 23, 3, 1.4, 'iron'),
+  ),
+  glassware: svg(
+    `<path d="M6 4h11l-1 9q-.6 4-4.5 4T7 13z" ${fill('paleBlue')} ${edge}/><path d="M7 9.4h9l-.5 3.8q-.5 2.8-4 2.8t-4-2.8z" ${fill('berry')}/>` + line('M11.5 17v9M7.6 27h8', 'paleBlue', 2)
+    + rect(20.6, 4, 4, 8, 1.4, 'teal') + `<path d="M20.6 11h4q4 2.6 4 6.4V26q0 2.4-2.4 2.4H19q-2.4 0-2.4-2.4v-8.6q0-3.8 4-6.4z" ${fill('teal')}/>` + rect(18.4, 18.6, 8.6, 5.4, 1, 'white'),
+  ),
+  flowers: svg(
+    line('M16 29V14M16 26q-5-2-7-9M16 26q5-2 7-9', 'weed', 1.8)
+    + ([[16, 9, 'coral'], [8.4, 14, 'signalYellow'], [23.6, 14, 'violet']] as const).map(([x, y, tone]) =>
+      [0, 1, 2, 3, 4].map((k) => dot(x + Math.cos(k * 1.257 - 1.57) * 3.4, y + Math.sin(k * 1.257 - 1.57) * 3.4, 2.7, tone)).join('') + dot(x, y, 2.1, 'cream')).join(''),
+  ),
+  perfume: svg(
+    rect(12.6, 3, 6.8, 5, 1.4, 'signalYellow') + rect(14, 7.6, 4, 3.4, 0.6, 'coinEdge') + rect(6, 10.6, 20, 18, 4, 'jellyBell', edge)
+    + `<path d="M7.4 17.6h17.2v7.2q0 2.6-2.6 2.6H10q-2.6 0-2.6-2.6z" ${fill('jellyGlow')}/>` + rect(11, 16, 10, 7, 1.2, 'white'),
+  ),
+  bells: svg(
+    rect(4, 3, 24, 3.4, 1.4, 'timber') + dot(16, 26.6, 2.6, 'iron')
+    + `<path d="M16 6.4q7 0 7.4 9 .2 6 4 8.4v1.8H4.6v-1.8q3.8-2.4 4-8.4.4-9 7.4-9z" ${fill('ochre')}/>` + line('M7.6 21.4h16.8', 'coinEdge', 1.6) + line('M12.6 11q-1 2-1 5', 'signalYellow', 1.6),
+  ),
+  paintings: svg(
+    rect(3, 5, 26, 22, 1.6, 'ochre') + rect(6, 8, 20, 16, 0.6, 'signalBlue') + dot(20.6, 12.6, 2.4, 'signalYellow')
+    + `<path d="M6 20l6-6 5 5 3-2.6 6 4.6v3H6z" ${fill('leaf')}/>` + line('M16 5l-4-3.4M16 5l4-3.4', 'timber', 1.2),
+  ),
+}
+// A stall under a striped awning.
+export const STALL = svg(
+  rect(5, 12, 22, 16, 1.4, 'white', edge) + rect(8, 18, 16, 10, 1, 'timber') + dot(12, 18, 2.6, 'wrasse') + dot(17, 17.6, 2.8, 'signalRed') + dot(21.4, 18, 2.4, 'leaf')
+  + `<path d="M4.6 4h22.8l2.2 8.4H2.4z" ${fill('signalRed')}/><path d="M9.4 4h4.2l-.4 8.4H7.9zM18.4 4h4.2l1.5 8.4h-5.3z" ${fill('white')}/>`
+  + [5.2, 16, 26.8].map((x) => dot(x, 12.4, 2.7, 'signalRed')).join('') + [10.6, 21.4].map((x) => dot(x, 12.4, 2.7, 'white')).join(''),
+)

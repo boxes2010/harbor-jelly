@@ -17,6 +17,8 @@ export interface Thing {
   extras: string[]
   // How far a sight has been restored, from 1 to 3.
   stage: number
+  // Where the player has moved it to, in x and z. Without this it stands on the plot it was built on.
+  at?: [x: number, z: number]
 }
 
 export interface CityState {

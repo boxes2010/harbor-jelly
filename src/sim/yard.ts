@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
-import { BOX, BOX_GEO, LIVERIES } from '../kit'
+import { BOX } from '../kit'
+import { Stock } from './boxes'
 import { FINISH } from '../style'
 import { BERTH_X, GROUND_Y } from './layout'
 import { random } from './random'
@@ -31,7 +32,7 @@ export interface StackRef { col: number; row: number }
 export interface Stored { ref: StackRef; box: YardBox }
 
 export class Yard {
-  readonly mesh: THREE.InstancedMesh
+  private readonly stock: Stock
   tiers = 2
   blocks: number[] = []
   // Lifts queued at a block's crane; busy blocks are avoided.
@@ -47,14 +48,11 @@ export class Yard {
       this.stacks.push([])
       this.incoming.push(0)
     }
-    this.mesh = new THREE.InstancedMesh(
-      BOX_GEO, new THREE.MeshStandardMaterial({ roughness: FINISH.paint }), total * YARD.maxTiers,
-    )
-    this.mesh.setColorAt(0, new THREE.Color())
-    this.mesh.count = 0
-    this.mesh.castShadow = true
-    this.mesh.receiveShadow = true
-    this.mesh.frustumCulled = false
+    this.stock = new Stock(total * YARD.maxTiers)
+  }
+
+  get mesh(): THREE.InstancedMesh {
+    return this.stock.mesh
   }
 
   // The blocks the port has opened.
@@ -266,24 +264,10 @@ export class Yard {
   sync(): void {
     if (!this.dirty) return
     this.dirty = false
-    // The pointer finds boxes by this sphere, which three only works out once.
-    this.mesh.boundingSphere = null
-    const m = new THREE.Matrix4()
-    const color = new THREE.Color()
-    let n = 0
-    for (const col of this.cols) {
-      for (let row = 0; row < YARD.rows; row++) {
-        const stack = this.stacks[col * YARD.rows + row]
-        for (let t = 0; t < stack.length; t++) {
-          const p = this.slotPos({ col, row }, t)
-          this.mesh.setMatrixAt(n, m.makeTranslation(p.x, p.y, p.z))
-          this.mesh.setColorAt(n, color.set(LIVERIES[stack[t].color]))
-          n++
-        }
+    this.stock.redraw((add) => {
+      for (const col of this.cols) for (let row = 0; row < YARD.rows; row++) {
+        this.stacks[col * YARD.rows + row].forEach((box, t) => add(box.color, this.slotPos({ col, row }, t)))
       }
-    }
-    this.mesh.count = n
-    this.mesh.instanceMatrix.needsUpdate = true
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+    })
   }
 }

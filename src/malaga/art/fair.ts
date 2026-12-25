@@ -1,11 +1,10 @@
 import * as THREE from 'three/webgpu'
-import { GROUND_Y } from '../../sim/layout'
-import { BLOCK_PITCH, YARD, YARD_SIZE } from '../../sim/yard'
-import { SEABED, bar, fuse, glow } from '../../kit'
+import { SEABED } from '../../kit'
+import { DIG } from '../../seabed'
 import { BAY, FERIA as F, FERIA_DAY } from '../../style'
 import type { Art, Piece } from './art'
 import { cut, move, ring, star, type Inlay, type Point } from './inlay'
-import { EAST, SEAMS, WEST, skyline } from './shared'
+import { SEAMS, WEST, skyline } from './shared'
 
 // The August fair of Málaga: everything on land that is not working gear, and the sky over it.
 
@@ -40,10 +39,13 @@ export const fair: Omit<Art, 'water' | 'bed' | 'shoals'> = {
     sand: BAY.sand, under: BAY.honey, apron: F.albero, joint: F.alberoDark, road: F.road, yard: F.yard, line: F.white, coping: F.white, edge: F.red,
     house: F.white, roof: F.red, trim: F.pink, shop: F.white, vault: F.red, door: F.sky, tank: F.white, band: F.pink,
   },
-  wall(flat) {
-    flat.box(WEST, EAST, SEABED, 0.08, F.white)
+  wall(flat, from, to) {
+    // Down below, where only dredging shows it, the old courses of stone.
+    const courses = [BAY.joint, BAY.shade, BAY.joint, BAY.shade, BAY.joint]
+    courses.forEach((color, k) => flat.box(from, to, SEABED - (k + 1) * DIG, SEABED - k * DIG, color))
+    flat.box(from, to, SEABED, 0.08, F.white)
     // Each stretch of the quay wears a dress of its own, and the seams fall between the berths.
-    const seams = [EAST, ...SEAMS, WEST].sort((a, b) => a - b)
+    const seams = [from, ...SEAMS.filter((x) => x > from + 0.5 && x < to - 0.5), to].sort((a, b) => a - b)
     seams.slice(0, -1).forEach((x0, k) => {
       const x1 = seams[k + 1]
       const [cloth, dots, trim] = DRESSES[k % DRESSES.length]
@@ -53,27 +55,10 @@ export const fair: Omit<Art, 'water' | 'bed' | 'shoals'> = {
       flounce(flat, x0, x1, 0.08, 0.108, cloth, dots, trim, 8)
     })
   },
-  apron(flat, live) {
-    // The ochre earth of the fairground, limed in white, and paper lanterns strung from mast to mast behind the stacks.
+  apron(flat) {
+    // The ochre earth of the fairground, limed in white.
     for (const z of [-0.1, -0.226]) flat.box(WEST, 3.9, z - 0.004, z + 0.004, F.white, 0)
     for (let x = WEST + 0.1, k = 0; x < 3.8; x += 0.2, k++) flat.poly(move(k % 2 ? ring(16, 0.022) : star(0, 0, 0.034, 5, 0.45, -Math.PI / 2), x, -0.163), k % 2 ? F.white : F.red, 0)
-    const tints = [F.red, F.marigold, F.white, F.lime, F.pink, F.sky]
-    const strings = new THREE.Group()
-    let k = 0
-    for (let aisle = -1; aisle < YARD.blocks; aisle++) {
-      const x = YARD.x0 + aisle * BLOCK_PITCH + YARD_SIZE.x - 0.09 + YARD.blockGap / 2
-      const hang = (t: number): [number, number, number] => [x + t * BLOCK_PITCH, GROUND_Y + 0.6 - 4 * 0.07 * t * (1 - t), -1.15]
-      for (let n = 0; n < 8; n++) {
-        strings.add(bar(hang(n / 8), hang((n + 1) / 8), 0.0025, F.white, 4))
-        const [lx, ly, lz] = hang((n + 0.5) / 8)
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 8), glow(tints[k++ % tints.length], 0.55))
-        lamp.scale.y = 1.15
-        lamp.position.set(lx, ly - 0.034, lz)
-        strings.add(lamp)
-      }
-      if (aisle >= 0) strings.add(bar([x, GROUND_Y + 0.4, -1.165], [x, GROUND_Y + 0.62, -1.165], 0.006, F.white, 6))
-    }
-    live.add(fuse(strings))
   },
   sky: {
     sun: [

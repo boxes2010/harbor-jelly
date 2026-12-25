@@ -4,7 +4,8 @@ import {
   COMPANY_SHARE, GOODS, GOODS_READY, GOODS_SHARE, TOWN, TOWN_PAYS, TOWN_RANKS, TRAIN_TIME, UPGRADES, WAGE, WORKS, passage, type Design, type Port,
 } from '../src/sim/game'
 import { GRADES, PAY, SKILL, pace, wage } from '../src/sim/crew'
-import { reseed } from '../src/sim/random'
+import { random, reseed } from '../src/sim/random'
+import { WARE_SHARE, market, wareOf, type WareId } from '../src/sim/wares'
 import * as THREE from 'three/webgpu'
 import { BERTH_X } from '../src/sim/layout'
 import { ROOM_TO_GROW, URGENT } from '../src/sim/terminal'
@@ -1008,20 +1009,20 @@ test('at Rotterdam a ship that needs all the depth of the channel waits for the 
       p.levels.dredge = dredge
       p.contracts = ['maas', 'oranje', 'kaap']
     })
-    const count = { feeder: 0, panamax: 0 }
+    const count = { coaster: 0, panamax: 0 }
     const seen = BERTH_X.map(() => false)
     run(3600, () => seen.forEach((was, berth) => {
       const call = terminal.visiting(berth)
-      if (call && !was && !terminal.tideTurn!.open) count[call.ship as 'feeder' | 'panamax']++
+      if (call && !was && !terminal.tideTurn!.open) count[call.ship as 'coaster' | 'panamax']++
       seen[berth] = call !== null
     }))
     return { port, terminal, count }
   }
-  // With the channel only just deep enough for them, no Panamax ship comes in at low water. Feeders do.
+  // With the channel only just deep enough for them, no Panamax ship comes in at low water. Coasters do.
   const shallow = setOut(1)
   expect(shallow.terminal.tideBound).toEqual(['panamax'])
   expect(shallow.count.panamax).toBe(0)
-  expect(shallow.count.feeder).toBeGreaterThan(2)
+  expect(shallow.count.coaster).toBeGreaterThan(2)
   // One step deeper and they come at any tide, and the wait is gone from their turn.
   const deep = setOut(2)
   expect(deep.terminal.tideBound).toEqual(['neo'])
@@ -1185,7 +1186,7 @@ test('her own ships trade overseas to a timetable, earn freight on every box and
   const ship = game.commission(port, feeder)
   ship.due = 20
   const freight = game.freight(ship, port)
-  expect(freight).toBe(Math.round(port.def.contracts[0].fee * FREIGHT))
+  expect(freight).toBe(Math.round(port.fee * FREIGHT))
   const before = port.stats.earned
   let waited = 0
   while (ship.voyages === 0 && waited++ < 900) run(1)
@@ -1457,7 +1458,7 @@ test('a finished port serves every line on time, with loads of several boxes and
       longest = Math.max(longest, still[berth].seconds)
     })
   })
-  expect([...seen].sort()).toEqual(['feeder', 'malacca', 'mega', 'neo', 'panamax', 'titan'])
+  expect([...seen].sort()).toEqual(['coaster', 'feeder', 'malacca', 'mega', 'neo', 'panamax', 'titan'])
   const onTime = port.stats.onTime - before.onTime
   expect(onTime / (onTime + port.stats.late - before.late)).toBeGreaterThan(0.95)
   expect(longest).toBeLessThan(120)
@@ -1506,4 +1507,115 @@ test('every port has thirteen lines, each with its own name, and room for the bi
     port.levels.dredge = port.maxLevel('dredge')
     for (const c of contracts) expect(port.blocker(c.id)).not.toBe('Needs dredging')
   }
+})
+
+// A port at the smallest harbour with a licence for one ware, dealing in it both ways.
+const dealing = (id: WareId, prepare: (port: Port) => void = () => {}) => {
+  reseed(77)
+  return sim((game) => {
+    const port = game.ports[0]
+    Object.assign(port.levels, { crane: 2, carrier: 5, gate: 1 })
+    port.trade.owned = [id]
+    port.deal(id, 'in')
+    port.deal(id, 'out')
+    prepare(port)
+  })
+}
+
+test('a licence is bought once, waits for its building, and two wares can be chosen each way', () => {
+  const { game, port } = sim()
+  port.money = 1e9
+  expect(game.license(port, 'peaches')).toBe(false)
+  port.levels.cars = port.levels.medicine = 1
+  const before = port.money
+  expect(game.license(port, 'peaches')).toBe(true)
+  expect(port.money).toBe(before - game.licencePrice(port, wareOf('peaches')).cash)
+  expect(game.license(port, 'peaches')).toBe(false)
+  expect(port.deal('coffee', 'in')).toBe(false)
+  expect(game.license(port, 'coffee')).toBe(true)
+  expect(game.license(port, 'marble')).toBe(true)
+  // The first two were taken up at once. A third makes the oldest give way, on that side only.
+  expect(port.trade.in).toEqual(['peaches', 'coffee'])
+  port.deal('marble', 'in')
+  expect(port.trade.in).toEqual(['coffee', 'marble'])
+  expect(port.trade.out).toEqual(['peaches', 'coffee'])
+  port.deal('coffee', 'in')
+  expect(port.trade.in).toEqual(['marble'])
+  // What is drawn each way is what was chosen, a tenth of the boxes each, and never more boxes than there are.
+  for (const { id, max } of GOODS) port.levels[id] = max
+  const drawn = Array.from({ length: 20000 }, () => port.paint([0], random, 'out'))
+  for (const id of ['peaches', 'coffee'] as const) expect(drawn.filter((color) => color === wareOf(id).livery).length / drawn.length).toBeCloseTo(WARE_SHARE, 1)
+  expect(drawn).not.toContain(wareOf('marble').livery)
+  expect(GOODS.reduce((sum, u) => sum + port.share(u.id, 'out'), 0) + 2 * WARE_SHARE).toBeLessThanOrEqual(1 + 1e-9)
+})
+
+test('fruit is paid for as she leaves in time, and not at all when she is late', () => {
+  for (const late of [false, true]) {
+    const { port, terminal, run } = dealing('peaches')
+    let most = 0
+    let left = 0
+    let paid = -1
+    terminal.onDeparture = (_at, sum) => { if (paid < 0 && most > 0) [paid, left] = [sum, port.stats.earned] }
+    run(1500, () => {
+      const ship = terminal['ships'][0]
+      if (paid >= 0) return
+      if (ship.stage === 'work') most = Math.max(most, ship.held)
+      if (late && ship.call) ship.call.window = 1
+    })
+    expect(most).toBeGreaterThan(0)
+    expect(left).toBeGreaterThan(0)
+    if (late) expect(paid).toBeLessThanOrEqual(0)
+    else expect(paid).toBeGreaterThan(most * 0.99)
+  }
+})
+
+test('what is dropped is paid for, and never puts the port in debt', () => {
+  const { port, terminal, run } = dealing('paintings')
+  let dropped = 0
+  terminal.onLoss = (_at, sum) => {
+    dropped++
+    expect(sum).toBeGreaterThanOrEqual(0)
+    expect(port.money).toBeGreaterThanOrEqual(-1)
+  }
+  run(3600, () => { if (port.money > 500) port.money = 500 })
+  expect(dropped).toBeGreaterThan(0)
+})
+
+test('prices swing about the usual one, and slow goods are slow', () => {
+  for (const id of ['coffee', 'perfume'] as const) {
+    const prices = Array.from({ length: 4000 }, (_, i) => market(wareOf(id), i * 20))
+    expect(Math.min(...prices)).toBeGreaterThan(0.2)
+    expect(Math.max(...prices)).toBeGreaterThan(1.6)
+    expect(prices.reduce((sum, p) => sum + p, 0) / prices.length).toBeCloseTo(1, 1)
+  }
+  const moved = (['peaches', 'marble'] as const).map((id) => {
+    const { terminal, run } = dealing(id)
+    let working = 0
+    run(3600, () => (working += terminal['ships'][0].stage === 'work' ? 1 : 0))
+    return working
+  })
+  expect(moved[1]).toBeGreaterThan(moved[0])
+})
+
+test('a save keeps the licences and what is chosen', () => {
+  const { game, port } = dealing('perfume')
+  port.trade.clock = 321
+  game.persist = true
+  game.save()
+  expect(Game.load().ports[0].trade).toEqual({ owned: ['perfume'], in: ['perfume'], out: ['perfume'], clock: 321 })
+})
+
+test('time away never pays more than a full quay could have earned', () => {
+  const { game, port } = sim()
+  port.owned = true
+  port.rate = 457_000
+  const before = port.money
+  game.absence(3600)
+  expect(port.money - before).toBeGreaterThan(0)
+  expect(port.money - before).toBeLessThan(160 * 60 * port.fee * port.worth * port.appeal)
+  // An honest pace is paid as it is.
+  port.rate = 5
+  const then = port.money
+  game.absence(3600)
+  expect((port.money - then) / (5 * 3600)).toBeGreaterThan(0.4)
 })

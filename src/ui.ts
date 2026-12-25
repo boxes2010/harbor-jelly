@@ -5,12 +5,13 @@ import '@fontsource/m-plus-rounded-1c/latin-900.css'
 import './ui.css'
 import type { Fx } from './fx'
 import {
-  CARGO_ICONS, CHECK, CLOSE, FLAG, HAMMER, HAT, ICONS, LOCK, MINUS, NEXT, PENNANT, PLUS, SEAL, SHIP, SLIDERS, SWAP, TRADE_ICONS, UP, WATCH,
-  WORKS_ICONS,
+  CARGO_ICONS, CHECK, CLOSE, FLAG, HAMMER, HAT, ICONS, LOCK, MINUS, NEXT, PENNANT, PLUS, SEAL, SHIP, SLIDERS, STALL, SWAP, TRADE_ICONS, UP, WATCH,
+  WARE_ICONS, WORKS_ICONS,
   hat, portIcon,
 } from './icons'
 import { GRADES, PAY, SKILL, TRADES, WAGE, pace, promotable, wage, type Post, type Trade, type Worker } from './sim/crew'
-import { BLOCK, LIVERIES } from './kit'
+import { BLOCK, LIVERIES, TERMINAL_X1, WARES_FROM } from './kit'
+import { DROPS, HEFTY, WARES, WARES_AT_ONCE, WARE_SHARE, market, wareOf, type Risk, type Ware, type WareId, type Way } from './sim/wares'
 import { GOODS_X } from './models/goods'
 import type { Events } from './sim/events'
 import {
@@ -43,6 +44,8 @@ interface Folder {
   // The upgrades sold in it, and whether other yards are founded here.
   sells?: UpgradeId[]
   founds?: boolean
+  // Whether the wares with a risk to them are chosen here.
+  deals?: boolean
 }
 const FOLDERS: Record<Tab, Folder[]> = {
   build: [
@@ -53,7 +56,9 @@ const FOLDERS: Record<Tab, Folder[]> = {
     { id: 'gate', name: 'Gate', icon: ICONS.gate, sells: ['gate', 'truckSpeed', 'truckLoad'] },
     { id: 'docks', name: 'Docks', icon: WORKS_ICONS.shipyard, sells: ['gang', 'tools'], founds: true },
   ],
-  goods: [{ id: 'goods', name: 'Goods yard', icon: ICONS.cars, sells: GOODS.map(({ id }) => id) }],
+  goods: [{ id: 'goods', name: 'Goods yard', icon: ICONS.cars, sells: GOODS.map(({ id }) => id) },
+    { id: 'market', name: 'Market', icon: STALL, deals: true },
+    { id: 'mix', name: 'Boxes', icon: ICONS.yardBlock }],
   town: [
     { id: 'homes', name: 'Homes', icon: ICONS.homes, sells: ['homes', 'gardens', 'cats'] },
     { id: 'streets', name: 'Streets', icon: ICONS.lamps, sells: ['lamps', 'promenade', 'cafes'] },
@@ -118,7 +123,7 @@ const RECORD = [
   ['best', 'Best bonus'], ['earned', 'Earned here'], ['wages', 'Wages a minute'], ['rate', 'Net a minute'],
 ] as const
 // The plate on a contract card is as long as the ship that will call.
-const HULL_LENGTH: Record<ClassId, number> = { feeder: 72, panamax: 82, neo: 92, mega: 98, malacca: 104, titan: 110 }
+const HULL_LENGTH: Record<ClassId, number> = { coaster: 48, feeder: 60, panamax: 74, neo: 90, mega: 98, malacca: 104, titan: 110 }
 const MAX_PIPS = 8
 // The earning rate beside the cash is measured over this many seconds of play.
 const RATE_SPAN = 120
@@ -144,6 +149,14 @@ const paceName = (used: number) => {
   return used > 1 ? 'Late' : pace ? `${pace.name} ×${pace.pays}` : 'On time'
 }
 
+// How many times an ordinary box, short enough for a card.
+const times = (n: number) => String(n < 10 ? Math.round(n * 10) / 10 : Math.round(n))
+const RISKS: Record<Risk, string> = {
+  late: 'Worth nothing if the ship leaves late. Paid as she leaves in time.',
+  price: 'The price goes up and down. What it is as a box is lifted is what you get.',
+  heavy: `Cranes take ${HEFTY} times as long over it, so watch the clock.`,
+  breaks: `One in ${DROPS.one} is dropped, and you pay ${DROPS.costs} times what it was worth.`,
+}
 const boxPays = (port: Port) => `${+port.worth.toFixed(1)} times`
 const townPays = (port: Port) => Math.round((port.appeal - 1) * 100)
 // What a thing is called, and one line on how it stands.
@@ -359,8 +372,8 @@ export class UI {
     const gate = () => at(GATE_X - 0.45, 1.25, -0.24)
     const picked = this.picked
     if (section === 'berth') return quay(BERTH_X[this.berth])
-    if (section === 'goods') return at(GOODS_X, 1.7, -0.2)
-    if (section === 'town') return this.towning ? city.look : at(BLOCK.x1, 1.55, -0.25)
+    if (section === 'goods') return at(GOODS_X, 2.3, -0.24)
+    if (section === 'town') return this.towning ? city.look : at((TERMINAL_X1 + BLOCK.x1) / 2, 2.8, -0.28)
     if (section === 'crew') {
       // Someone picked out is looked for at their post.
       const post = this.chosen === null ? null : port.find(this.chosen)?.post
@@ -806,15 +819,15 @@ export class UI {
   }
 
   private panelHtml(): string {
-    const pages = (tab: Tab) => FOLDERS[tab].map(({ id, sells, founds }) => `
+    const pages = (tab: Tab) => FOLDERS[tab].map(({ id, sells, founds, deals }) => `
       <div class="page items" data-page="${id}">${founds ? YARDS.map((works) => this.foundHtml(works)).join('') : ''}${
-        (sells ?? []).map((upgrade) => this.cardHtml({ id: upgrade })).join('')}</div>`).join('')
+        (sells ?? []).map((upgrade) => this.cardHtml({ id: upgrade })).join('')}${deals ? WARES.map((ware) => this.wareHtml(ware)).join('') : ''}${id === 'mix' ? this.mixHtml() : ''}</div>`).join('')
     return `
       <nav></nav>
       <header><b></b><small></small><button class="shut" data-do="close" aria-label="Close">${CLOSE}</button></header>
       <p class="says"></p>
       <section data-tab="build">${pages('build')}</section>
-      <section data-tab="goods">${this.mixHtml()}${pages('goods')}</section>
+      <section data-tab="goods">${pages('goods')}</section>
       <section data-tab="town">${pages('town')}</section>
       <section data-tab="crew">${this.crewHtml()}</section>
       <section data-tab="ships">${this.shipsHtml()}</section>
@@ -862,10 +875,43 @@ export class UI {
     return { id: card.dataset.up as UpgradeId, at: card.dataset.at === undefined ? undefined : Number(card.dataset.at) }
   }
 
+  // A ware with a risk to it: what it is and what it fetches now, then its licence, or the two ways it can be sent.
+  private wareHtml(ware: Ware): string {
+    const way = (id: Way, name: string) => `<button class="pick" data-do="deal" data-arg="${ware.id}=${id}">${name}</button>`
+    return `
+      <article class="card ware" data-ware="${ware.id}" style="--stage: var(--c-violet)">
+        <span class="icon">${WARE_ICONS[ware.id]}</span>
+        <b class="name">${ware.name}</b><span class="pips"></span>
+        <button class="btn buy" data-do="licence" data-arg="${ware.id}"><span class="tag"></span></button>
+        <span class="ways">${way('in', 'In')}${way('out', 'Out')}</span>
+      </article>`
+  }
+
+  private updateWare(card: HTMLElement): void {
+    const { game, port } = this
+    const ware = wareOf(card.dataset.ware as WareId)
+    const owned = port.trade.owned.includes(ware.id)
+    const needs = port.wareNeeds(ware)
+    const price = game.licencePrice(port, ware)
+    const swing = market(ware, port.trade.clock)
+    const state = owned ? 'owned' : needs ? 'locked' : this.affordable(price) ? 'can' : 'short'
+    card.dataset.state = state
+    el('.buy', card).hidden = owned
+    el('.ways', card).hidden = !owned
+    this.put(el('.pips', card), `<b class="${swing > 1.15 ? 'up' : swing < 0.85 ? 'down' : ''}">×${times(ware.pays * swing)}</b>`)
+    if (state !== 'owned') this.price(el('.buy', card), state, price)
+    for (const button of all('.pick', card)) {
+      const way = button.dataset.arg!.split('=')[1] as Way
+      button.setAttribute('aria-pressed', String(port.trade[way].includes(ware.id)))
+    }
+    card.dataset.tip = `<b>${ware.name}</b><span>${RISKS[ware.risk]}</span><em>Pays ${times(ware.pays * swing)} times an ordinary box${ware.risk === 'price' ? ' just now' : ''}.</em>`
+      + (needs && !owned ? `<strong>${needs}.</strong>` : owned ? '' : this.missing(price))
+  }
+
   // What is in the boxes: one of each kind in its colour, and the share of them that are.
   private mixHtml(): string {
-    return `<div class="mix">${[{ id: '', kind: 'Ordinary', pays: 1, livery: 0 }, ...GOODS].map(({ id, kind, pays, livery }) =>
-      `<div data-mix="${id}" data-tip="<b>${kind}</b><span>${pays > 1 ? `Pays ${pays} times an ordinary box` : 'What every box holds until the goods yard is built'}.</span>"><i style="background: ${LIVERIES[livery]}"></i><b></b></div>`).join('')}</div>`
+    return `<div class="mix">${[{ id: '', kind: 'Ordinary', pays: 1, livery: 0 }, ...GOODS, { id: 'wares', kind: 'Market', pays: 0, livery: WARES_FROM }].map(({ id, kind, pays, livery }) =>
+      `<div data-mix="${id}" data-tip="<b>${kind}</b><span>${!pays ? 'What you have chosen at the market' : pays > 1 ? `Pays ${pays} times an ordinary box` : 'What every box holds until the goods yard is built'}.</span>"><i style="background: ${LIVERIES[livery]}"></i><b></b><small>${id === 'luxury' ? 'Luxury' : kind}</small></div>`).join('')}</div>`
   }
 
   // A yard that can be founded on the next stretch of quay: its picture, its name and its price.
@@ -1291,6 +1337,18 @@ export class UI {
         if (this.picked?.kind === 'site') this.pick({ kind: 'berth', berth: this.port.levels.berth })
         break
       }
+      case 'licence': {
+        const ware = wareOf(arg as WareId)
+        const price = game.licencePrice(this.port, ware)
+        if (!game.license(this.port, ware.id)) this.kick(target, 'nope')
+        else this.paid(target, price, target.closest<HTMLElement>('.card')!)
+        break
+      }
+      case 'deal': {
+        const [id, way] = arg.split('=') as [WareId, Way]
+        this.port.deal(id, way)
+        break
+      }
       case 'convert': {
         const { berth } = this
         const price = game.convertPrice(this.port, berth, arg as Industry)
@@ -1526,7 +1584,9 @@ export class UI {
     if (section === 'build' || section === 'town' || section === 'goods') for (const card of all('#side section.on .page.on .card[data-up]')) this.updateCard(card)
     if (section === 'goods') {
       // What share of the boxes is of each kind: whatever is not one of the better goods is ordinary.
-      const share = (id: string) => Math.round((id ? port.share(id as GoodsId) : 1 - GOODS.reduce((sum, u) => sum + port.share(u.id), 0)) * 1000) / 10
+      const of = (id: string) => (id === 'wares' ? (WARE_SHARE * (port.trade.in.length + port.trade.out.length)) / 2 : (port.share(id as GoodsId, 'in') + port.share(id as GoodsId, 'out')) / 2)
+      const share = (id: string) => Math.round((id ? of(id) : 1 - of('wares') - GOODS.reduce((sum, u) => sum + of(u.id), 0)) * 1000) / 10
+      for (const card of all('.card[data-ware]')) this.updateWare(card)
       for (const tile of all('[data-mix]')) {
         const percent = share(tile.dataset.mix!)
         this.put(el('b', tile), `${percent}%`)
@@ -1592,10 +1652,11 @@ export class UI {
   }
 
   // Everything in a folder that could be bought or taken on now, each step of it named once.
-  private offers(tab: Tab, { id, sells, founds }: Folder): string[] {
+  private offers(tab: Tab, { id, sells, founds, deals }: Folder): string[] {
     const { game, port, terminal } = this
     const keys = (sells ?? []).filter((upgrade) => game.canBuy(port, upgrade)).map((upgrade) => `${upgrade}${port.levels[upgrade]}`)
     if (founds) keys.push(...YARDS.filter((works) => game.canFound(port, works)))
+    if (deals) keys.push(...WARES.filter((ware) => !port.trade.owned.includes(ware.id) && !port.wareNeeds(ware) && this.affordable(game.licencePrice(port, ware))).map((ware) => ware.id))
     if (tab === 'crew') {
       if (id === 'hall') keys.push(...(port.vacancies().length ? port.applicants.map((worker) => `hire${worker.id}`) : []))
       else keys.push(...port.workers.filter((worker) => worker.post?.trade === id && promotable(worker)).map((worker) => `up${worker.id}.${worker.grade}`))
@@ -1869,6 +1930,9 @@ export class UI {
       case 'build/yard': return `${plural(port.blocks.length, 'block')}, ${Math.round(terminal.yardFill * 100)}% full.`
       case 'build/gate': return `${plural(1 + levels.gate, 'lane')} for trucks.`
       case 'build/docks': return 'Use the next stretch of quay for something other than containers.'
+      case 'goods/mix': return `What is in the boxes here. They pay ${boxPays(port)} the ordinary fee.`
+      case 'goods/market': return port.trade.owned.length ? `Pick up to ${WARES_AT_ONCE} to take in and ${WARES_AT_ONCE} to send out.`
+        : 'Goods that pay well and can go wrong. A licence is for good.'
       case 'goods/goods': return port.worth > 1 ? `Boxes here pay ${boxPays(port)} the ordinary fee.` : 'Better goods pay more for every box.'
       case 'ships/rush': return this.rushSays()
       case 'ships/asking': return terminal.requests.length ? 'Ships with no contract. Let one in, or she goes elsewhere.' : 'Nobody is asking to call just now. One comes by every few minutes.'

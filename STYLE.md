@@ -44,6 +44,7 @@ Colour and shape values live in `src/style.ts`. This file explains the rules beh
 - Only the big ground slabs (`slab()`) have sharp edges, because they are the cut faces of the block.
 - Proportions are chunky and slightly exaggerated: thick crane legs, fat hulls, big lamps. Avoid thin wires except for cables.
 - Scale reference: a container is 0.18 × 0.08 × 0.08 (`BOX`). Size everything else relative to it.
+  One unit is about 32 m: a storey is about 0.1, a car 0.135 long, a person 0.055. A cathedral is many houses big, a kiosk is not.
 
 ## Models
 
@@ -70,6 +71,11 @@ which bakes it into a few meshes; only parts that move on their own stay separat
 - Better goods come in boxes of a colour kept for them: cars `steel`, medicine `mint`, electronics `signalYellow`, luxury
   goods `rubber`. Never use those for an ordinary box. Their buildings wear the same colours, the front pair kept low
   so that the pair behind shows over it.
+- Goods from the market come in a box of their own shape: slatted crates of peaches, sacks of coffee, a block of marble on a flat
+  rack, panes on edge, trays of blooms, a tank of perfume, bells in a timber frame, a white case with gilt frames. Each fills
+  exactly the room of a box and is one mesh of plain paint.
+- **Ships grow in detail as well as size** (`grade` in `ships.ts`): a coaster has a house and a hatch; railings come with
+  the first dredging, then lashing bridges, a shield over the bow, tanks and solar panels, and a landing pad on the biggest.
 - The town is a waterfront street round a market square, an upper row on a terrace, a jetty of small boats and a
   mole. Every look shares the layout; the palette, the roofs, the trees and the landmarks change.
 - **A famous harbour is told by its skyline** (`src/models/landmarks.ts`): two or three things nobody could take
@@ -84,7 +90,7 @@ which bakes it into a few meshes; only parts that move on their own stay separat
 - **A port with an art of its own** (`src/malaga/art/`) is painted in the character of its city wherever nothing works:
   the water and all that lives in it, the quay wall, the paving, the harbour's buildings, the sun, the moon and the colours of the day.
   Málaga is the living bay (`BAY`: turquoise water, seagrass, octopus, a sunken beach boat) under the August fair (`FERIA`:
-  a flamenco dress for each berth, paper lanterns, magenta sundowns, violet nights with fireworks). Take shapes and colours from
+  a flamenco dress for each berth, magenta sundowns, violet nights with fireworks). Take shapes and colours from
   the real city and draw them afresh; never copy a known work. Such a day may be stronger in colour than the common one, but the boxes must
   still stand out against it. Warm colours under water are given some of their red back (`warmth` in `inlay.ts`).
 
@@ -93,7 +99,7 @@ which bakes it into a few meshes; only parts that move on their own stay separat
 - Roughness comes from `FINISH`: `matte` for most props, `ground` for land, `paint` for containers, `hull` for boats, `wet` for fish.
 - Metalness is always 0.
 - Many repeated objects use one instanced mesh with per-instance colour.
-- The sea is the one glossy, see-through material: `waterSurface` tint, `waterBody` absorption, a thin white line on its cut edge. Keep it shallow and secondary to the land. A port with an art of its own tints it.
+- The sea is the one glossy, see-through material: `waterSurface` tint, `waterBody` absorption, darker the deeper it has been dredged and next to clear over the beach. Nothing hangs in the air over it: whatever is strung up has posts. Keep it shallow and secondary to the land. A port with an art of its own tints it.
 
 ## Light and rendering
 

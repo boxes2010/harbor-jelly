@@ -3,7 +3,7 @@ import { SEABED, ball, bar, chip, cyl, fuse, hull, mat, rand } from '../../kit'
 import { BAY as A } from '../../style'
 import type { Art } from './art'
 import type { Point } from './inlay'
-import { EAST, WEST, amphora, body, branching, drift, eye, fish, meadow, sink, tube, urchin, vivid } from './shared'
+import { SEA, WEST, amphora, body, branching, drift, eye, fish, meadow, sink, tube, urchin, vivid } from './shared'
 
 // The living bay: the clear water off Málaga and what lives in it.
 
@@ -65,11 +65,11 @@ function cushions(heads: number, each: number, r: number): THREE.InstancedMesh {
 export const sea: Pick<Art, 'water' | 'bed' | 'shoals'> = {
   water: { surface: A.surface, body: A.body, reach: 0.5, glow: A.glow },
   bed(flat, g, live) {
-    flat.box(WEST, EAST, 0, 1.3, A.sand)
+    flat.box(SEA.x0, SEA.x1, 0, SEA.z1, A.sand)
     // The swell leaves its ripples in the sand.
-    for (let n = 0; n < 26; n++) {
+    for (let n = 0; n < 38; n++) {
       const z = 0.03 + n * 0.05
-      flat.line(Array.from({ length: 251 }, (_, k): Point => [WEST + k * 0.1, z + Math.sin(k * 0.31 + n * 0.9) * 0.014 + Math.sin(k * 0.093 + n * 0.2) * 0.02]), 0.011 + (n % 3) * 0.003, n % 2 ? A.ripple : A.pale, 1)
+      flat.line(Array.from({ length: 454 }, (_, k): Point => [SEA.x0 + k * 0.1, z + Math.sin(k * 0.31 + n * 0.9) * 0.014 + Math.sin(k * 0.093 + n * 0.2) * 0.02]), 0.011 + (n % 3) * 0.003, n % 2 ? A.ripple : A.pale, 1)
     }
     const random = rand(29)
     const rock = (x: number, z: number, s: number) => {
@@ -80,9 +80,9 @@ export const sea: Pick<Art, 'water' | 'bed' | 'shoals'> = {
       stone.castShadow = stone.receiveShadow = true
       g.add(stone)
     }
-    for (let k = 0; k < 40; k++) {
-      const x = WEST + 0.3 + k * 0.62 + random() * 0.3
-      const z = 0.2 + random() * 1.0
+    for (let k = 0; k < 62; k++) {
+      const x = WEST + 0.3 + k * 0.54 + random() * 0.3
+      const z = 0.2 + random() * 1.55
       const s = 0.03 + random() * 0.045
       rock(x, z, s)
       rock(x + s * 1.5, z + 0.02, s * 0.6)
@@ -99,12 +99,12 @@ export const sea: Pick<Art, 'water' | 'bed' | 'shoals'> = {
         g.add(sink(five, x - 0.14, z + 0.04, { turn: random() * 6 }))
       }
     }
-    live.add(cushions(26, 12, 0.009))
+    live.add(cushions(35, 12, 0.009))
     for (const [x, z, turn] of [[-6.35, 0.86, 0.22], [1.75, 0.95, -0.25], [-13.2, 0.9, 2.9]] as const) g.add(sink(jabega(), x, z, { roll: 0.32, turn, lean: 0.07, deep: -0.024 }))
     for (const [x, z] of [[-4.9, 1.02], [-8.8, 0.8], [0.4, 1.05], [-11.6, 0.95], [5.4, 0.9]]) {
       g.add(sink(octopus(), x, z, { turn: random() * 2 - 1, size: 1.25 }), sink(amphora(A.amphora, A.pale), x - 0.15, z - 0.05, { lean: 1.4, turn: 0.5 + random(), deep: -0.02 }))
     }
-    live.add(meadow([A.grass, A.grassLight, A.grassDark, A.grass], 5200, [0.05, 0.13], (x, z) => drift(x, z, 1) > 0.6 && z > 0.1, 0.011))
+    live.add(meadow([A.grass, A.grassLight, A.grassDark, A.grass], 8600, [0.05, 0.13], (x, z) => drift(x, z, 1) > 0.6 && z > 0.1, 0.011))
   },
   shoals: [
     { fish: anchovy, count: 90, x: -12, roam: 2.4, spread: 1.3, depth: -0.12 }, { fish: bream, count: 9, x: -9.4, roam: 1.4, spread: 0.9, depth: -0.14 },

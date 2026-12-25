@@ -219,6 +219,13 @@ svg { display: block; width: 100%; height: 100%; }
 .permit { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; }
 .permit svg { width: 13px; height: 13px; }
 .permit.lacking { color: var(--c-signalRed); }
+/* A ware with a licence: whether it is taken in and sent out. */
+.ways { display: flex; gap: 3px; width: 100%; height: 24px; align-items: center; }
+.ways .pick { flex: 1; justify-content: center; height: 24px; padding: 0; }
+:is(.ways, .ware .buy)[hidden] { display: none; }
+.pips b { font-weight: 800; }
+.pips b.up { color: var(--c-green); }
+.pips b.down { color: var(--c-signalRed); }
 .needs { position: absolute; right: 7px; top: 6px; width: 18px; }
 .card:is([data-state='max'], [data-state='locked']) .icon { opacity: 0.5; filter: saturate(0.3); }
 .card[data-state='max'] .btn { background: none; box-shadow: none; color: var(--c-green); }
@@ -406,7 +413,8 @@ svg { display: block; width: 100%; height: 100%; }
 /* What is in the boxes: each kind in its colour, and the share of them that are. */
 .mix { flex: 1; display: flex; align-items: center; gap: 5px; }
 .mix div { flex: 1; text-align: center; }
-.mix i { display: block; height: 18px; margin-bottom: 4px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c-ink) 18%, transparent); }
+.mix small { display: block; margin-top: 5px; font: 700 9px/1.1 var(--font); letter-spacing: -0.03em; color: var(--c-inkSoft); }
+.mix i { display: block; height: 26px; margin-bottom: 4px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c-ink) 18%, transparent); }
 .mix b { font: 900 11px/1 var(--font); font-variant-numeric: tabular-nums; }
 .mix .none { opacity: 0.4; }
 /* Harbours: a card for each, with its skyline. One the player runs is a way there. */
@@ -629,7 +637,12 @@ svg { display: block; width: 100%; height: 100%; }
 .flip button { width: 20px; height: 22px; padding: 5px; border: 0; border-radius: 7px; background: none; color: inherit; }
 .flip button:hover { background: var(--well); }
 .flip button:first-child svg { transform: scaleX(-1); }
-.flip + .shut { margin-left: 0; }
+.flip + .shut, .shift + .shut { margin-left: 0; }
+.shift {
+  margin-left: auto; height: 22px; padding: 0 9px; border: 0; border-radius: 9px; background: var(--well); font: 800 11.5px/1 var(--font);
+}
+.flip + .shift { margin-left: 0; }
+.shift[aria-pressed='true'] { background: var(--c-ink); color: var(--c-white); }
 .tabs { flex: none; display: flex; gap: 3px; margin: 5px 0 5px; padding: 3px; border-radius: 11px; background: var(--well); }
 .tabs button { flex: 1; height: 22px; border: 0; border-radius: 8px; background: none; font: 800 11.5px/1 var(--font); }
 .tabs button:hover { background: var(--well); }

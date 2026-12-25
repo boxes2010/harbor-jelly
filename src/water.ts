@@ -1,73 +1,51 @@
 import * as THREE from 'three/webgpu'
-import { BLOCK, QUAY_Z, SEABED } from './kit'
+import { float, positionWorld, smoothstep, uniform } from 'three/tsl'
+import { BLOCK, QUAY_Z } from './kit'
+import { BANK, MOST_DUG } from './seabed'
 import { C } from './style'
 
 // One column of the height field about every 6 cm along the block.
 const NX = Math.round((BLOCK.x1 - BLOCK.x0) / 0.0618) + 1
 const NZ = 17
+// Rows of the surface beyond the height field, how far it runs on to either side, and the size of the whole sheet.
+const ROWS = 10
+const ASIDE = 9
+const WIDE = NX + 2
+const DEEP = NZ + ROWS
 const WAVE_SPEED = 1.6
 const STEP = 1 / 60
 
 export class Water {
-  private skin: THREE.MeshPhysicalMaterial
+  private skin: THREE.MeshPhysicalNodeMaterial
   private clear = new THREE.Color()
   readonly mesh: THREE.Mesh
-  readonly meniscus: THREE.Line
   private h = new Float32Array(NX * NZ)
   private v = new Float32Array(NX * NZ)
   private positions: THREE.BufferAttribute
   private normals: THREE.BufferAttribute
-  private rim: THREE.BufferAttribute
   private dx = (BLOCK.x1 - BLOCK.x0) / (NX - 1)
   private dz = (BLOCK.z1 - QUAY_Z) / (NZ - 1)
-  private frontStart = NX * NZ
-  private leftStart = this.frontStart + NX * 2
-  private rightStart = this.leftStart + NZ * 2
+  // How deep the channel has been dredged, which the colour of the water shows.
+  private dug = uniform(0)
   private carry = 0
   // How far the whole surface stands above or below its usual level: the tide.
   level = 0
 
   // A port with an art of its own has water of its own colour.
   constructor(tint: { surface: string; body: string; reach: number } = { surface: C.waterSurface, body: C.waterBody, reach: 1.6 }) {
-    const count = this.rightStart + NZ * 2
+    // Past the height field the surface runs on, ever calmer, to the far shore and out of sight to both sides.
+    const count = WIDE * DEEP
     const pos = new Float32Array(count * 3)
     const nor = new Float32Array(count * 3)
     const index: number[] = []
-    const px = (i: number) => BLOCK.x0 + i * this.dx
-    const pz = (j: number) => QUAY_Z + j * this.dz
-    const put = (n: number, x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
-      pos.set([x, y, z], n * 3)
-      nor.set([nx, ny, nz], n * 3)
-    }
-
-    for (let j = 0; j < NZ; j++) {
-      for (let i = 0; i < NX; i++) put(j * NX + i, px(i), 0, pz(j), 0, 1, 0)
-    }
-    for (let j = 0; j < NZ - 1; j++) {
-      for (let i = 0; i < NX - 1; i++) {
-        const a = j * NX + i
-        index.push(a, a + NX, a + 1, a + 1, a + NX, a + NX + 1)
-      }
-    }
-    for (let i = 0; i < NX; i++) {
-      put(this.frontStart + i * 2, px(i), 0, BLOCK.z1, 0, 0, 1)
-      put(this.frontStart + i * 2 + 1, px(i), SEABED, BLOCK.z1, 0, 0, 1)
-      if (i < NX - 1) {
-        const a = this.frontStart + i * 2
-        index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3)
-      }
-    }
-    for (let j = 0; j < NZ; j++) {
-      put(this.leftStart + j * 2, BLOCK.x0, 0, pz(j), -1, 0, 0)
-      put(this.leftStart + j * 2 + 1, BLOCK.x0, SEABED, pz(j), -1, 0, 0)
-      put(this.rightStart + j * 2, BLOCK.x1, 0, pz(j), 1, 0, 0)
-      put(this.rightStart + j * 2 + 1, BLOCK.x1, SEABED, pz(j), 1, 0, 0)
-      if (j < NZ - 1) {
-        const l = this.leftStart + j * 2
-        index.push(l, l + 1, l + 2, l + 2, l + 1, l + 3)
-        const r = this.rightStart + j * 2
-        index.push(r, r + 2, r + 1, r + 2, r + 3, r + 1)
-      }
+    for (let j = 0; j < DEEP; j++) for (let i = 0; i < WIDE; i++) {
+      const x = i === 0 ? BLOCK.x0 - ASIDE : i === WIDE - 1 ? BLOCK.x1 + ASIDE : BLOCK.x0 + (i - 1) * this.dx
+      const z = j < NZ ? QUAY_Z + j * this.dz : BLOCK.z1 + ((j - NZ + 1) / ROWS) * (BANK.shore + 0.1 - BLOCK.z1)
+      pos.set([x, 0, z], (j * WIDE + i) * 3)
+      nor.set([0, 1, 0], (j * WIDE + i) * 3)
+      if (i === WIDE - 1 || j === DEEP - 1) continue
+      const a = j * WIDE + i
+      index.push(a, a + WIDE, a + 1, a + 1, a + WIDE, a + WIDE + 1)
     }
 
     const geo = new THREE.BufferGeometry()
@@ -77,33 +55,31 @@ export class Water {
     geo.setAttribute('normal', this.normals)
     geo.setIndex(index)
 
-    const material = new THREE.MeshPhysicalMaterial({
+    const material = new THREE.MeshPhysicalNodeMaterial({
       color: tint.surface,
       roughness: 0.06,
       transmission: 1,
       ior: 1.25,
       thickness: 0.1,
       attenuationColor: tint.body,
-      attenuationDistance: tint.reach,
       envMapIntensity: 0.3,
       clearcoat: 1,
       clearcoatRoughness: 0.05,
       side: THREE.DoubleSide,
     })
+    // The deeper the water, the less of the bottom comes through: dark in a dredged channel, next to clear on the beach.
+    const z = positionWorld.z
+    const channel = smoothstep(BANK.edge + 0.1, BANK.edge - 0.2, z).mul(this.dug)
+    const shallow = smoothstep(BANK.shelf, BANK.shore, z)
+    material.attenuationDistanceNode = float(tint.reach).div(channel.mul(1.6).add(1)).mul(shallow.mul(2.5).add(1))
     this.skin = material
     this.clear.copy(material.color)
     this.mesh = new THREE.Mesh(geo, material)
     this.mesh.frustumCulled = false
+  }
 
-    this.rim = new THREE.BufferAttribute(new Float32Array(NX * 3), 3)
-    for (let i = 0; i < NX; i++) this.rim.setXYZ(i, px(i), 0, BLOCK.z1 + 0.002)
-    const rimGeo = new THREE.BufferGeometry()
-    rimGeo.setAttribute('position', this.rim)
-    this.meniscus = new THREE.Line(
-      rimGeo,
-      new THREE.LineBasicMaterial({ color: C.lampWhite, transparent: true, opacity: 0.85 }),
-    )
-    this.meniscus.frustumCulled = false
+  dredge(level: number): void {
+    this.dug.value = level / MOST_DUG
   }
 
   // The low sun and the night sky lie on the water as a film of colour.
@@ -180,29 +156,23 @@ export class Water {
     const { h, level } = this
     const pos = this.positions.array as Float32Array
     const nor = this.normals.array as Float32Array
-    for (let j = 0; j < NZ; j++) {
-      for (let i = 0; i < NX; i++) {
-        const a = j * NX + i
-        pos[a * 3 + 1] = level + h[a]
-        const sx = (h[a + (i < NX - 1 ? 1 : 0)] - h[a - (i > 0 ? 1 : 0)]) / (2 * this.dx)
-        const sz = (h[a + (j < NZ - 1 ? NX : 0)] - h[a - (j > 0 ? NX : 0)]) / (2 * this.dz)
+    for (let j = 0; j < DEEP; j++) {
+      const row = Math.min(j, NZ - 1)
+      const calm = j < NZ ? 1 : (1 - (j - NZ + 1) / ROWS) ** 2
+      for (let i = 0; i < WIDE; i++) {
+        const col = Math.min(NX - 1, Math.max(0, i - 1))
+        const a = row * NX + col
+        const n = (j * WIDE + i) * 3
+        pos[n + 1] = level + h[a] * calm
+        const sx = calm * (h[a + (col < NX - 1 ? 1 : 0)] - h[a - (col > 0 ? 1 : 0)]) / (2 * this.dx)
+        const sz = calm * (h[a + (row < NZ - 1 ? NX : 0)] - h[a - (row > 0 ? NX : 0)]) / (2 * this.dz)
         const inv = 1 / Math.hypot(sx, 1, sz)
-        nor[a * 3] = -sx * inv
-        nor[a * 3 + 1] = inv
-        nor[a * 3 + 2] = -sz * inv
+        nor[n] = -sx * inv
+        nor[n + 1] = inv
+        nor[n + 2] = -sz * inv
       }
-    }
-    const front = (NZ - 1) * NX
-    for (let i = 0; i < NX; i++) {
-      pos[(this.frontStart + i * 2) * 3 + 1] = level + h[front + i]
-      this.rim.setY(i, level + h[front + i])
-    }
-    for (let j = 0; j < NZ; j++) {
-      pos[(this.leftStart + j * 2) * 3 + 1] = level + h[j * NX]
-      pos[(this.rightStart + j * 2) * 3 + 1] = level + h[j * NX + NX - 1]
     }
     this.positions.needsUpdate = true
     this.normals.needsUpdate = true
-    this.rim.needsUpdate = true
   }
 }

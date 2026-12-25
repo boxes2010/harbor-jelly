@@ -4,6 +4,7 @@ import {
 } from './city'
 import { DAY, hourAt } from './clock'
 import { PLAIN } from '../kit'
+import { DROPS, WARES, WARES_AT_ONCE, WARE_SHARE, market, newTrade, wareIn, wareOf, type Dealings, type Ware, type WareId, type Way } from './wares'
 import { C } from '../style'
 import { GRADES, PAY, WAGE, applicant, hand, promotable, samePost, wage, type Post, type Trade, type Worker } from './crew'
 import { BERTH_X, CLASSES, SIZES, deepest, type ClassId } from './layout'
@@ -235,7 +236,7 @@ export const UPGRADES: Upgrade[] = [
     permits: (n) => [1, 3, 6, 12, 20, 25][n],
     effect: () => 'Bigger ships call',
     desc: 'Bigger ships can call. The channel is shut meanwhile.',
-    delta: (n) => (n + 1 < SIZES.length ? `Largest ship ${deepest(n).name} → ${deepest(n + 1).name}` : 'The biggest ships no longer wait for high water'),
+    delta: (n) => (n < CLASSES[SIZES.at(-1)!].dredge ? `Largest ship ${deepest(n).name} → ${deepest(n + 1).name}` : 'The biggest ships no longer wait for high water'),
   },
   {
     id: 'tug', stage: 'Berth', name: 'Tugs', max: 8, cost: ladder(600, 2, 3, 60_000, 6),
@@ -480,7 +481,7 @@ const grandLines = (first: number, lines: Names[]): Contract[] => GRAND.map((ter
 
 // The timetable of the smallest ports. Every one of them grows at the same pace; the lines are their own.
 const SMALL: Omit<Contract, 'line' | 'route' | 'ships'>[] = [
-  { id: 'feeder', every: 210, unload: 8, load: 8, fee: 20, bonus: 150, window: 300, minReliability: 0, ship: 'feeder', hull: C.navy },
+  { id: 'feeder', every: 210, unload: 6, load: 6, fee: 27, bonus: 150, window: 300, minReliability: 0, ship: 'coaster', hull: C.navy },
   { id: 'intra', every: 300, unload: 14, load: 10, fee: 22, bonus: 400, window: 420, minReliability: 60, ship: 'feeder', hull: C.maroon },
   { id: 'coast', every: 270, unload: 20, load: 16, fee: 23, bonus: 520, window: 400, minReliability: 66, ship: 'feeder', hull: C.iron },
   { id: 'ocean', every: 420, unload: 32, load: 24, fee: 26, bonus: 1200, window: 480, minReliability: 72, ship: 'panamax', hull: C.tealDeep },
@@ -496,7 +497,7 @@ export const PORTS: PortDef[] = [
   {
     sea: [5, 60], id: 'sound', name: 'Jelly Sound', blurb: 'A small northern harbour.', start: true, look: 'nordic',
     contracts: [
-      { id: 'feeder', line: 'Baltic Feeder', route: 'Coastal loop', every: 210, unload: 8, load: 8, fee: 20, bonus: 150, window: 300, minReliability: 0, ship: 'feeder', hull: C.navy, ships: ['NORDHAVN', 'MOLLY B'] },
+      { id: 'feeder', line: 'Baltic Feeder', route: 'Coastal loop', every: 210, unload: 6, load: 6, fee: 27, bonus: 150, window: 300, minReliability: 0, ship: 'coaster', hull: C.navy, ships: ['NORDHAVN', 'MOLLY B'] },
       { id: 'intra', line: 'Kittiwake Lines', route: 'Regional', every: 300, unload: 14, load: 10, fee: 22, bonus: 400, window: 420, minReliability: 60, ship: 'feeder', hull: C.maroon, ships: ['KITTIWAKE', 'FULMAR'] },
       { id: 'skerry', line: 'Skerry Line', route: 'North Sea', every: 270, unload: 20, load: 16, fee: 23, bonus: 520, window: 400, minReliability: 66, ship: 'feeder', hull: C.iron, ships: ['SKERRY', 'EIDER'] },
       { id: 'transpac', line: 'Sea Glass Maritime', route: 'Transpacific', every: 420, unload: 32, load: 24, fee: 26, bonus: 1200, window: 480, minReliability: 72, ship: 'panamax', hull: C.tealDeep, ships: ['SEA GLASS', 'TIDEWATER'] },
@@ -517,7 +518,7 @@ export const PORTS: PortDef[] = [
     sea: [-6, 36], id: 'amber', name: 'Amber Bay', start: true, look: 'sunbelt',
     blurb: 'A busier coast, where every line pays more and everything costs more.',
     contracts: [
-      { id: 'coastal', line: 'Pelican Coastal', route: 'Bay shuttle', every: 210, unload: 8, load: 8, fee: 28, bonus: 220, window: 300, minReliability: 0, ship: 'feeder', hull: C.tealDeep, ships: ['PELICAN', 'SANDPIPER'] },
+      { id: 'coastal', line: 'Pelican Coastal', route: 'Bay shuttle', every: 210, unload: 6, load: 6, fee: 37, bonus: 220, window: 300, minReliability: 0, ship: 'coaster', hull: C.tealDeep, ships: ['PELICAN', 'SANDPIPER'] },
       { id: 'sunbelt', line: 'Mesa Lines', route: 'Gulf run', every: 290, unload: 16, load: 12, fee: 30, bonus: 520, window: 420, minReliability: 60, ship: 'feeder', hull: C.iron, ships: ['MESA', 'SAGUARO'] },
       { id: 'reef', line: 'Coral Coast Line', route: 'Island run', every: 260, unload: 22, load: 18, fee: 31, bonus: 680, window: 400, minReliability: 66, ship: 'feeder', hull: C.navy, ships: ['CORAL COAST', 'TRADEWIND'] },
       { id: 'pacific', line: 'Long Swell Pacific', route: 'Transpacific', every: 400, unload: 36, load: 28, fee: 36, bonus: 1600, window: 480, minReliability: 72, ship: 'panamax', hull: C.maroon, ships: ['LONG SWELL', 'PACIFICA'] },
@@ -543,7 +544,7 @@ export const PORTS: PortDef[] = [
       deepest: 6, tide: { period: 720, sill: -0.3 },
     },
     contracts: [
-      { id: 'maas', line: 'Maas Shuttle', route: 'River run', every: 210, unload: 8, load: 8, fee: 35, bonus: 280, window: 300, minReliability: 0, ship: 'feeder', hull: C.navy, ships: ['MAASVLIET', 'WAAL'] },
+      { id: 'maas', line: 'Maas Shuttle', route: 'River run', every: 210, unload: 6, load: 6, fee: 47, bonus: 280, window: 300, minReliability: 0, ship: 'coaster', hull: C.navy, ships: ['MAASVLIET', 'WAAL'] },
       { id: 'hansa', line: 'Hansa Feeder', route: 'Baltic loop', every: 290, unload: 16, load: 12, fee: 38, bonus: 650, window: 420, minReliability: 60, ship: 'feeder', hull: C.maroon, ships: ['HANSA', 'KOGGE'] },
       { id: 'dogger', line: 'Doggerbank Line', route: 'North Sea', every: 260, unload: 22, load: 18, fee: 39, bonus: 850, window: 400, minReliability: 66, ship: 'feeder', hull: C.iron, ships: ['DOGGERBANK', 'NOORDZEE'] },
       { id: 'oranje', line: 'Oranje Atlantic', route: 'Transatlantic', every: 400, unload: 36, load: 28, fee: 45, bonus: 2000, window: 540, minReliability: 72, ship: 'panamax', hull: C.tealDeep, ships: ['ORANJE', 'ZEELAND'] },
@@ -569,7 +570,7 @@ export const PORTS: PortDef[] = [
       plots: [3, 9], fine: 0.5,
     },
     contracts: [
-      { id: 'bay', line: 'Tokyo Bay Feeder', route: 'Bay shuttle', every: 210, unload: 8, load: 8, fee: 49, bonus: 380, window: 280, minReliability: 0, ship: 'feeder', hull: C.navy, ships: ['HAMAKAZE', 'SHIOKAZE'] },
+      { id: 'bay', line: 'Tokyo Bay Feeder', route: 'Bay shuttle', every: 210, unload: 6, load: 6, fee: 65, bonus: 380, window: 280, minReliability: 0, ship: 'coaster', hull: C.navy, ships: ['HAMAKAZE', 'SHIOKAZE'] },
       { id: 'seto', line: 'Seto Inland Line', route: 'Inland Sea', every: 280, unload: 16, load: 14, fee: 53, bonus: 900, window: 390, minReliability: 62, ship: 'feeder', hull: C.tealDeep, ships: ['SETO', 'AWAJI'] },
       { id: 'kuroshio', line: 'Kuroshio Lines', route: 'East Asia loop', every: 270, unload: 22, load: 18, fee: 54, bonus: 1190, window: 380, minReliability: 68, ship: 'feeder', hull: C.iron, ships: ['KUROSHIO', 'OYASHIO'] },
       { id: 'hokuto', line: 'Hokuto Pacific', route: 'North Pacific', every: 410, unload: 36, load: 30, fee: 62, bonus: 2760, window: 450, minReliability: 74, ship: 'panamax', hull: C.maroon, ships: ['HOKUTO', 'TSUBAME'] },
@@ -595,7 +596,7 @@ export const PORTS: PortDef[] = [
       dwell: 1.8, rush: { hours: [[7, 9.5], [16, 19]], crawl: 0.35 }, wages: 1.35,
     },
     contracts: [
-      { id: 'catalina', line: 'Catalina Coastal', route: 'Coast shuttle', every: 210, unload: 8, load: 8, fee: 42, bonus: 330, window: 300, minReliability: 0, ship: 'feeder', hull: C.tealDeep, ships: ['CATALINA', 'AVALON'] },
+      { id: 'catalina', line: 'Catalina Coastal', route: 'Coast shuttle', every: 210, unload: 6, load: 6, fee: 56, bonus: 330, window: 300, minReliability: 0, ship: 'coaster', hull: C.tealDeep, ships: ['CATALINA', 'AVALON'] },
       { id: 'baja', line: 'Baja Lines', route: 'Mexico run', every: 290, unload: 16, load: 12, fee: 45, bonus: 770, window: 420, minReliability: 60, ship: 'feeder', hull: C.maroon, ships: ['BAJA', 'ENSENADA'] },
       { id: 'aloha', line: 'Aloha Island Line', route: 'Hawaii run', every: 260, unload: 22, load: 18, fee: 47, bonus: 1020, window: 400, minReliability: 66, ship: 'feeder', hull: C.navy, ships: ['ALOHA', 'MAUNA KEA'] },
       { id: 'jade', line: 'Jade Pacific', route: 'Transpacific', every: 400, unload: 40, load: 22, fee: 54, bonus: 2380, window: 480, minReliability: 72, ship: 'panamax', hull: C.tealDeep, ships: ['JADE', 'GOLDEN GATE'] },
@@ -621,7 +622,7 @@ export const PORTS: PortDef[] = [
       depth: 2, typhoon: { every: [900, 1500], warning: 120, blow: 70 },
     },
     contracts: [
-      { id: 'yangtze', line: 'Yangtze Feeder', route: 'River shuttle', every: 200, unload: 8, load: 8, fee: 59, bonus: 480, window: 300, minReliability: 0, ship: 'feeder', hull: C.navy, ships: ['CHANG JIANG', 'WUSONG'] },
+      { id: 'yangtze', line: 'Yangtze Feeder', route: 'River shuttle', every: 200, unload: 6, load: 6, fee: 79, bonus: 480, window: 300, minReliability: 0, ship: 'coaster', hull: C.navy, ships: ['CHANG JIANG', 'WUSONG'] },
       { id: 'bohai', line: 'Bohai Coastal', route: 'Coastal loop', every: 300, unload: 18, load: 14, fee: 63, bonus: 1150, window: 420, minReliability: 60, ship: 'feeder', hull: C.tealDeep, ships: ['BOHAI', 'HAI YAN'] },
       { id: 'strait', line: 'Strait Runner', route: 'Straits run', every: 290, unload: 24, load: 20, fee: 65, bonus: 1500, window: 440, minReliability: 66, ship: 'feeder', hull: C.maroon, ships: ['YU LONG', 'BAI HE'] },
       { id: 'dragon', line: 'Dragon Pacific', route: 'Transpacific', every: 460, unload: 48, load: 36, fee: 76, bonus: 3900, window: 540, minReliability: 72, ship: 'panamax', hull: C.maroon, ships: ['LONG TENG', 'PACIFIC DRAGON'] },
@@ -811,12 +812,20 @@ interface PortSave {
   blocks: number[]
   urgent: Call | null
   city: CityState | null
+  trade: Dealings
 }
+
+// What a plain box is worth at a port. Its first line pays a third more than that, for a ship that brings so few.
+// About the most boxes a minute a finished port has been measured to move.
+const FULL_QUAY = 160
+const plainFee = (def: PortDef): number => Math.round(def.contracts[0].fee * 0.75)
 
 // One terminal the player owns or can buy: what is built there, who calls, and how it has done.
 export class Port {
   owned = false
   reliability = 70
+  // The risky wares it has a licence for, and which of them it takes in and sends out just now.
+  trade = newTrade()
   levels: Record<UpgradeId, number> = {
     berth: 0, dredge: 0, tug: 0, gang: 0, crane: 0, craneSpeed: 0, carrier: 0, carrierSpeed: 0,
     yardBlock: 0, stackHeight: 0, yardCrane: 0, gate: 0,
@@ -891,7 +900,10 @@ export class Port {
   // How big a trade the harbour has, against the smallest: what its lines pay and what building costs both
   // follow it, so a port is as easy to bring on whichever one it is and however many came before.
   get size(): number {
-    return this.def.contracts[0].fee / PORTS[0].contracts[0].fee
+    return plainFee(this.def) / plainFee(PORTS[0])
+  }
+  get fee(): number {
+    return plainFee(this.def)
   }
 
   // The steps taken in the town, what they make of it, and how many times the bare price they make ships pay.
@@ -968,9 +980,10 @@ export class Port {
     return id === 'luxury' ? (boost ? 2 : 1) : boost > 1 && (id === 'medicine' || id === 'electronics') ? 1.5 : 1
   }
 
-  // The share of the boxes that are one of the better goods. The best have first call on the room there is.
-  share(id: GoodsId): number {
-    let room = 1
+  // The share of the boxes one way that are one of the better goods. The wares that were asked for come first, and then
+  // the best have first call on the room there is.
+  share(id: GoodsId, way: Way = 'in'): number {
+    let room = 1 - this.trade[way].length * WARE_SHARE
     for (let i = GOODS.length - 1; i >= 0; i--) {
       const share = Math.min(room, this.levels[GOODS[i].id] * GOODS_SHARE * this.fill(GOODS[i].id))
       if (GOODS[i].id === id) return share
@@ -980,22 +993,48 @@ export class Port {
   }
 
   // The colour, and so the contents, of the next box through the port: one of the better goods as often as their
-  // buildings allow, or else one of the ordinary ones given.
-  paint(plain: readonly number[], chance: () => number): number {
-    if (GOODS.some(({ id }) => this.levels[id])) {
+  // buildings allow, a ware that was asked for, or else one of the ordinary ones given.
+  paint(plain: readonly number[], chance: () => number, way: Way = 'in'): number {
+    if (this.trade[way].length || GOODS.some(({ id }) => this.levels[id])) {
       let draw = chance()
-      for (const { id, livery } of GOODS) if ((draw -= this.share(id)) < 0) return livery
+      for (const id of this.trade[way]) if ((draw -= WARE_SHARE) < 0) return wareOf(id).livery
+      for (const { id, livery } of GOODS) if ((draw -= this.share(id, way)) < 0) return livery
     }
     return plain[Math.floor(chance() * plain.length)]
   }
 
   // How many times the ordinary fee a box pays, by its colour, and what that comes to over all of them.
   worthOf(color: number): number {
+    const ware = wareIn(color)
+    if (ware) return ware.pays * market(ware, this.trade.clock)
     return GOODS.find(({ livery }) => livery === color)?.pays ?? 1
   }
 
   get worth(): number {
-    return GOODS.reduce((sum, { id, pays }) => sum + this.share(id) * (pays - 1), 1)
+    const one = (way: Way) => GOODS.reduce((sum, { id, pays }) => sum + this.share(id, way) * (pays - 1), 1)
+      + this.trade[way].reduce((sum, id) => sum + WARE_SHARE * (this.hopes(wareOf(id)) - 1), 0)
+    return (one('in') + one('out')) / 2
+  }
+
+  // What a ware brings on average as things are now, its risk counted in, in ordinary boxes.
+  hopes(ware: Ware): number {
+    const pays = ware.pays * market(ware, this.trade.clock)
+    if (ware.risk === 'late') return (pays * this.reliability) / 100
+    return ware.risk === 'breaks' ? pays * (1 - (1 + DROPS.costs) / DROPS.one) : pays
+  }
+
+  // Takes a ware in, or sends it out, from the next boxes on; asked again, stops. With as many chosen as there is
+  // room for, the one chosen longest ago gives way.
+  deal(id: WareId, way: Way): boolean {
+    if (!this.trade.owned.includes(id)) return false
+    const now = this.trade[way]
+    this.trade[way] = now.includes(id) ? now.filter((one) => one !== id) : [...now, id].slice(-WARES_AT_ONCE)
+    return true
+  }
+
+  // What a licence for a ware is still waiting for, or null.
+  wareNeeds(ware: Ware): string | null {
+    return this.levels[ware.needs] ? null : `Needs the ${GOODS.find(({ id }) => id === ware.needs)!.name.toLowerCase()}`
   }
 
   // What the port has kept: its takings less the company's cut and the wages.
@@ -1437,11 +1476,11 @@ export class Port {
   toJSON(): PortSave {
     const { owned, reliability, levels, contracts, stats, yardImports, yardExports, training, cranes, blocks, streak } = this
     const { homes, first, last, workers, applicants, serial, sailings, yards, gangs, products, keels } = this
-    const { money, permits, stamps, rate, urgent, city } = this
+    const { money, permits, stamps, rate, urgent, city, trade } = this
     return {
       owned, reliability, levels, contracts, stats, yardImports, yardExports, training, cranes, blocks, streak,
       homes, first, last, workers, applicants, serial, sailings, yards, gangs, products, keels,
-      money, permits, stamps, rate, urgent, city,
+      money, permits, stamps, rate, urgent, city, trade,
     }
   }
 
@@ -1452,6 +1491,9 @@ export class Port {
       'owned', 'reliability', 'yardImports', 'yardExports', 'training', 'streak', 'homes', 'first', 'last',
       'workers', 'applicants', 'sailings', 'products', 'keels', 'money', 'permits', 'stamps', 'rate', 'urgent',
     ] as const
+    // A ware that is no longer dealt in is dropped.
+    const known = (list: WareId[] = []) => list.filter((id) => WARES.some((ware) => ware.id === id))
+    if (data.trade) this.trade = { owned: known(data.trade.owned), in: known(data.trade.in), out: known(data.trade.out), clock: data.trade.clock ?? 0 }
     if (data.yards) this.yards = BERTH_X.map((_, berth) => data.yards![berth] ?? 'boxes')
     if (data.gangs) this.gangs = BERTH_X.map((_, berth) => data.gangs![berth] ?? 0)
     // A save from before the port had people by name: its machines get ordinary hands, and the crews it had
@@ -1734,6 +1776,20 @@ export class Game {
     }
   }
 
+  licencePrice(port: Port, ware: Ware): Price {
+    return { cash: Math.round((ware.licence * port.size * port.thrift) / 10) * 10, permits: 0, crews: 0 }
+  }
+
+  // Buys the licence for a ware, for good. It is taken in and sent out at once if there is room for one more.
+  license(port: Port, id: WareId): boolean {
+    const ware = wareOf(id)
+    if (port.trade.owned.includes(id) || port.wareNeeds(ware) || !this.pay(this.licencePrice(port, ware), port)) return false
+    port.trade.owned.push(id)
+    for (const way of ['in', 'out'] as const) if (port.trade[way].length < WARES_AT_ONCE) port.deal(id, way)
+    this.save()
+    return true
+  }
+
   canFound(port: Port, industry: Works): boolean {
     const short = this.lacks(this.foundPrice(port, industry), port)
     return port.levels.berth < BERTH_X.length - 1 && !short.cash && !short.permits && !short.crews
@@ -1833,7 +1889,7 @@ export class Game {
   // What she earns for each box landed or taken on at a port.
   freight(vessel: Vessel, port: Port): number {
     const haul = HAUL.base + (HAUL.perLeg * this.leg(vessel)) / OVERSEAS
-    return Math.round(port.def.contracts[0].fee * FREIGHT * FITS[vessel.fit].freight * haul)
+    return Math.round(port.fee * FREIGHT * FITS[vessel.fit].freight * haul)
   }
 
   // What it costs to send her to sea: crew for the days away, and fuel for the miles.
@@ -1997,6 +2053,9 @@ export class Game {
     if (!(away >= 120)) return
     let sum = 0
     for (const port of this.owned) {
+      // One great bonus just before closing is not a pace that goes on for hours.
+      const most = (FULL_QUAY * port.fee * port.worth * port.appeal) / 60
+      port.rate = Math.min(port.rate, most)
       const cleared = Math.max(0, Math.round(port.rate * away * AWAY_SHARE))
       this.earn(cleared, port)
       port.regauge()

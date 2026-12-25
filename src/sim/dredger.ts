@@ -20,10 +20,15 @@ export class Dredger {
     return this.x < OFF_EAST
   }
 
+  // How much of the channel it has done.
+  get share(): number {
+    return Math.min(1, (OFF_EAST - this.x) / (OFF_EAST - OFF_WEST))
+  }
+
   // Steams on down the channel. Returns true once it has left at the far end.
   update(dt: number, water: Water): boolean {
     this.x -= SPEED * dt
-    const fill = 0.15 + 0.85 * Math.min(1, (OFF_EAST - this.x) / (OFF_EAST - OFF_WEST))
+    const fill = 0.15 + 0.85 * this.share
     this.spoil.scale.y = fill
     this.spoil.position.y = 0.09 + 0.025 * fill
     water.disturb(this.x + 0.34, LANE_Z + 0.13, 0.004, 0.09)

@@ -141,7 +141,14 @@ export class Fx {
   late(at: THREE.Vector3, fine = 0, what = 'Fined'): void {
     if (!this.enabled) return
     const from = this.screen(at)
-    this.label(from.x, from.y - 6, 'late', `Late<small>${fine ? `${what} ${dollars(fine)}` : 'No bonus'}</small>`)
+    this.label(from.x, from.y - 6, 'late', `Late<small>${fine ? `${what} ${dollars(fine)}` : what === 'Fined' ? 'No bonus' : what}</small>`)
+  }
+
+  // Something fragile fell off the hook, and has to be paid for.
+  dropped(at: THREE.Vector3, amount: number): void {
+    if (!this.enabled) return
+    const from = this.screen(at)
+    this.label(from.x, from.y - 6, 'late', `Dropped<small>−${dollars(amount)}</small>`)
   }
 
   // Money spent: coins leave the counter for the button that was pressed.

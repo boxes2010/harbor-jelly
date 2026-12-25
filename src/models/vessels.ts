@@ -6,15 +6,15 @@ import { C } from '../style'
 import { rigFor, shipBody } from './ships'
 
 // The vessels that come to a yard for something other than containers. A hull this size carries no boxes.
-export interface Size { length: number; beam: number; bays: number; rows: number; tiers: number }
-const none = { bays: 0, rows: 1, tiers: 1 }
+export interface Size { length: number; beam: number; bays: number; rows: number; tiers: number; freeboard: number }
+const none = { bays: 0, rows: 1, tiers: 1, freeboard: 0.12 }
 export const VESSELS: Record<VesselId, Size> = {
   tugboat: { length: 0.8, beam: 0.26, ...none },
   trawler: { length: 1.1, beam: 0.24, ...none },
   patrol: { length: 1.3, beam: 0.22, ...none },
   ferry: { length: 1.9, beam: 0.36, ...none },
   frigate: { length: 2.2, beam: 0.3, ...none },
-  coaster: { length: CLASSES.feeder.length, beam: CLASSES.feeder.beam, ...none },
+  coaster: { length: CLASSES.feeder.length, beam: CLASSES.feeder.beam, ...none, freeboard: CLASSES.feeder.freeboard },
 }
 // How far a vessel on a slip or a ship lift sits above the water, and how far the lift goes down to let her on.
 export const LIFT = { up: 0.1, down: 0.13 }

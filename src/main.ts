@@ -5,9 +5,10 @@ import { builtinAOContext, mrt, normalView, pass, screenUV } from 'three/tsl'
 import { Fx, WINDFALL } from './fx'
 import { buildHarbor, type Harbor } from './harbor'
 import { artOf, type Art } from './malaga/art'
-import { BLOCK } from './kit'
+import { BLOCK, smooth } from './kit'
 import { Life } from './life'
 import { Events } from './sim/events'
+import { WARES, type WareId } from './sim/wares'
 import { GOODS, Game, HULL_PAINTS, TOWN, UPGRADES, type GoodsId, type Port, type TownId, type Works } from './sim/game'
 import { Terminal, type Target } from './sim/terminal'
 import { payout, windfall } from './sound'
@@ -28,6 +29,9 @@ const SAVE_GAP = 2000
 // goes to whatever the open folder is about.
 const VIEW = { width: 13, margin: 0.4, height: 1.95, fov: 12, pitch: 0.42, y: 0.16, z: -0.08 }
 const WEST = BLOCK.x0 - VIEW.margin
+// Where the view begins to change on its way to the town and to the goods yard, how much more it takes in there, and
+// how much of the height below the quay it leaves to the water.
+const ENDS = { town: 2.5, goods: -9.5, wider: 0.32, water: 0.55 }
 const FULL_WIDTH = BLOCK.x1 - BLOCK.x0 + VIEW.margin * 2
 const WIPE_HALF = 300
 const params = new URLSearchParams(location.search)
@@ -81,10 +85,18 @@ function goal(look: Look | null): { x: number; tall: number; shift: number } {
     return { x: clamp(at, from, to) + pan, tall, shift: (look.shift * look.tall) / tall }
   }
   looking = ''
-  const half = closeWidth() / ZOOM.step ** near / 2
+  if (game.wide) return { x: WEST + FULL_WIDTH / 2, tall: Math.max(FULL_WIDTH / aspect, VIEW.height), shift: -0.05 }
+  // The town and the goods yard reach further back and stand taller than the terminal between them, so the view
+  // draws off and looks up a little as it comes to either.
+  const across = closeWidth() / ZOOM.step ** near
+  const most = across * (1 + ENDS.wider)
+  const town = smooth((viewX - ENDS.town) / (WEST + FULL_WIDTH - most / 2 - ENDS.town))
+  const goods = smooth((ENDS.goods - viewX) / (ENDS.goods - WEST - across / 2)) * 0.55
+  const end = Math.max(0, town, goods)
+  const half = (across * (1 + ENDS.wider * end)) / 2
   viewX = half * 2 >= FULL_WIDTH ? WEST + FULL_WIDTH / 2 : clamp(viewX, WEST + half, WEST + FULL_WIDTH - half)
-  return game.wide ? { x: WEST + FULL_WIDTH / 2, tall: Math.max(FULL_WIDTH / aspect, VIEW.height), shift: 0 }
-    : { x: viewX, tall: (half * 2) / aspect, shift: 0 }
+  const tall = (half * 2) / aspect
+  return { x: viewX, tall, shift: (-end * Math.max(0.3, tall / 2 - ENDS.water)) / tall }
 }
 function aim(): void {
   const w = window.innerWidth
@@ -148,6 +160,11 @@ if (params.has('cranes')) {
   game.port.levels.crane = cranes.reduce((sum, n) => sum + n, 0) - 1
 }
 // ?town=<n> takes every place in the town that many steps, or as far as it goes.
+// ?wares=peaches,coffee deals in those of the market's goods, both ways.
+if (params.has('wares')) {
+  const ids = params.get('wares')!.split(',').filter((id): id is WareId => WARES.some((ware) => ware.id === id))
+  Object.assign(game.port.trade, { owned: [...ids], in: ids.slice(0, 2), out: ids.slice(-2) })
+}
 // ?goods=<n> does the same for the goods yard.
 if (params.has('goods')) for (const { id, max } of GOODS) game.port.levels[id] = Math.min(max, Number(params.get('goods')))
 if (params.has('town')) for (const { id, max } of TOWN) game.port.levels[id] = Math.min(max, Number(params.get('town')))
@@ -188,9 +205,10 @@ function open(port: Port): World {
   harbor.town.grow(port.scenery)
   terminal.townPart = (place, step) => harbor.town.part(place, step)
   const root = new THREE.Group()
-  root.add(harbor.group, terminal.group, water.mesh, water.meniscus, life.group)
+  root.add(harbor.group, terminal.group, water.mesh, life.group)
   const onScreen = () => fx.enabled && game.port === port
   terminal.onPay = (at, amount) => onScreen() && fx.earn(at, amount)
+  terminal.onLoss = (at, amount) => onScreen() && fx.dropped(at, amount)
   terminal.onBuilt = (at) => onScreen() && fx.ring(at)
   terminal.onPayday = (at, amount) => onScreen() && fx.payday(at, amount)
   terminal.onVoyage = (at, cost) => onScreen() && fx.payday(at, cost, 'voyage')
@@ -287,7 +305,7 @@ function scenery(dt: number): void {
   const weather = here.terminal.storm ? 'storm' : here.terminal.signal !== null ? 'rain'
     : fixedWeather ?? (racing ? 'fair' : undefined) ?? forecast(game.time, here.port.def.look, game.ports.indexOf(here.port))
   sky.update(dt, fixedHour ?? (racing ? 13 : hourAt(game.time)), WEATHERS[weather], {
-    x: cam.x, span: cam.tall * camera.aspect, tall: cam.tall,
+    x: cam.x, span: cam.tall * camera.aspect, tall: cam.tall, shift: cam.shift,
   }, here.water, here.port.def.look, here.art, skyOver !== here.port)
   skyOver = here.port
   const storm = sky.weather.gloom > 0.5
@@ -298,6 +316,8 @@ function scenery(dt: number): void {
     here.water.disturb(x, 0.1 + Math.random() * 0.95, (Math.random() - 0.5) * size, 0.2)
   }
   here.water.update(dt)
+  here.water.dredge(here.terminal.depth)
+  here.harbor.dredge(here.terminal.depth)
   here.life.update(dt, sky.night)
   const { town } = here.harbor
   const steps = here.port.scenery
@@ -344,11 +364,15 @@ const canvas = renderer.domElement
 // The pointer's last position while it is held down on the world, and how far it has travelled since the press.
 let held: number | null = null
 let dragged = 0
+// Something in the town is being carried to another place.
+let carrying = false
 canvas.addEventListener('pointerdown', (e) => {
   held = e.clientX
   dragged = 0
   canvas.setPointerCapture(e.pointerId)
-  splash(e)
+  under(e.clientX, e.clientY)
+  if (city.grab(raycaster)) carrying = true
+  else splash(e)
 })
 // Where the pointer is over the world. What lies under it is looked up once a frame, not on every mouse event.
 let pointer: { x: number; y: number } | null = null
@@ -362,6 +386,10 @@ canvas.addEventListener('pointermove', (e) => {
   const moved = e.clientX - held
   held = e.clientX
   dragged += Math.abs(moved)
+  if (carrying) {
+    under(e.clientX, e.clientY)
+    return city.drag(raycaster)
+  }
   if (closeUp()) slide(-moved / window.innerWidth)
   else splash(e)
 })
@@ -369,7 +397,14 @@ canvas.addEventListener('pointerleave', () => {
   pointer = null
   ui.point(null, 0, 0)
 })
-for (const end of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(end, () => (held = null))
+for (const end of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(end, () => {
+  if (carrying) {
+    city.drop()
+    dragged = 6
+  }
+  carrying = false
+  held = null
+})
 // A plain click, not the end of a drag: on something in the port it opens the folder that thing belongs to,
 // on empty ground it puts the panel away.
 canvas.addEventListener('click', (e) => {
@@ -516,13 +551,15 @@ params.get('press')?.split(';').forEach((selector, turn) => {
   setTimeout(() => document.querySelector<HTMLElement>(selector)?.click(), 5200 + turn * 500)
 })
 
-// ?fps logs how long frames take, measured over a few seconds once things have settled.
+// ?fps=<seconds> logs how long frames take, measured over a few seconds once that long has gone by. A whole town takes
+// about fifteen seconds to go up.
 if (params.has('fps')) {
   let frames = 0
   let busy = 0
-  const begin = performance.now()
+  let begin = 0
   const sample = (): void => {
     const t0 = performance.now()
+    begin ||= t0
     update(FRAME)
     draw()
     busy += performance.now() - t0
@@ -530,7 +567,7 @@ if (params.has('fps')) {
     if (performance.now() - begin < 5000) return void setTimeout(sample, 0)
     console.log(`FPS work per frame ${(busy / frames).toFixed(1)} ms over ${frames} frames`)
   }
-  setTimeout(sample, 500)
+  setTimeout(sample, Math.max(0.5, Number(params.get('fps'))) * 1000)
 }
 
 if (params.has('speed')) game.speed = Number(params.get('speed'))

@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu'
 import { fog, instanceIndex, mix, positionGeometry, positionWorld, screenUV, smoothstep, time, uniform, userData, varying, vertexColor } from 'three/tsl'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { HORIZONS } from './horizon'
-import { BLOCK, QUAY_Z, nightfall, rand, smooth } from './kit'
+import { BLOCK, QUAY_Z, TOWN_Z0, nightfall, rand, smooth } from './kit'
 import { artOf, type Art } from './malaga/art'
 import type { Piece } from './malaga/art/art'
 import { nightnet, sunnet } from './malaga/art/inlay'
@@ -99,6 +99,10 @@ const STARS = 170
 const BACK = 150
 // The height of the port the close view shows, which the horizon cut-outs are drawn against.
 const CLOSE_VIEW = 1.95
+// How far above the middle of that view the back edge of the quay lies.
+const BACK_EDGE = 0.456
+// How far to either side the shadow map reaches in the close views. With the whole port shown it takes in all of it.
+const NEAR_SHADOW = 11
 
 // A cloud cut from paper: a flat-bottomed pill with a few bumps on top.
 function puff(random: () => number): THREE.BufferGeometry {
@@ -118,6 +122,7 @@ function puff(random: () => number): THREE.BufferGeometry {
 interface Cloud {
   mesh: THREE.Mesh
   x: number
+  y: number
   speed: number
   // The cloud cover at which this one appears, and how strongly it stands out once it has.
   from: number
@@ -170,20 +175,14 @@ export class Sky {
   private splashes = 0
 
   constructor(private scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
-    const half = (BLOCK.x1 - BLOCK.x0) / 2
     const { sun } = this
     sun.target.position.copy(this.centre)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 8192)
     // The block's long side runs up the shadow map, so it is all covered wherever the sun stands.
     sun.shadow.camera.up.set(1, 0, 0)
-    sun.shadow.camera.left = -2.4
-    sun.shadow.camera.right = 2.4
-    sun.shadow.camera.top = half + 1.5
-    sun.shadow.camera.bottom = -half - 1.5
     sun.shadow.camera.near = 2
     sun.shadow.camera.far = 48
-    sun.shadow.camera.updateProjectionMatrix()
     sun.shadow.radius = LIGHT.shadowRadius
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.01
@@ -230,7 +229,7 @@ export class Sky {
       mesh.scale.setScalar(0.55 + near * 0.55)
       mesh.userData.presence = 0
       this.clouds.push({
-        mesh, x: ((i + random() * 0.7) / CLOUDS) * BELT, speed: 0.5 + near * 0.6,
+        mesh, y: mesh.position.y, x: ((i + random() * 0.7) / CLOUDS) * BELT, speed: 0.5 + near * 0.6,
         from: (((i * 7) % CLOUDS) / CLOUDS) * 0.88, weight: 0.55 + near * 0.45, plain: mesh.geometry,
       })
       this.backdrop.add(mesh)
@@ -323,7 +322,7 @@ export class Sky {
 
   // `jump` takes the weather over at once, for a change of port.
   // `view` is the stretch of quay on screen: where it is centred, how wide it is and how much height it shows.
-  update(dt: number, hour: number, goal: Weather, view: { x: number; span: number; tall: number }, water: Water, look: Look, art: Art | null = null, jump = false): void {
+  update(dt: number, hour: number, goal: Weather, view: { x: number; span: number; tall: number; shift: number }, water: Water, look: Look, art: Art | null = null, jump = false): void {
     const w = this.weather
     const ease = jump ? 1 : 1 - Math.exp(-dt / 18)
     for (const key of Object.keys(w) as (keyof Weather)[]) w[key] += (goal[key] - w[key]) * ease
@@ -362,16 +361,20 @@ export class Sky {
     this.nearTone.value.copy(top).lerp(this.ink, 0.4)
     this.distance.value = (1 - 0.8 * w.mist) * (1 - 0.35 * w.cover) * (1 - 0.4 * w.gloom)
     // The horizon is drawn for the close view and shrinks with the port when the whole of it is shown.
-    const scale = Math.min(1.3, CLOSE_VIEW / view.tall)
+    // It keeps its feet on the back edge of the quay.
+    const scale = Math.min(1.3, Math.max(0.62, CLOSE_VIEW / view.tall))
+    const foot = BACK_EDGE / view.tall - (BACK_EDGE / CLOSE_VIEW) * scale
+    // The sky itself stays where it is on the screen when the view looks up or down.
+    const lift = -view.shift
     for (const [name, group] of this.horizons) {
       group.visible = name === look
       group.scale.setScalar(scale)
-      group.position.x = (0.75 - view.x * 0.03) * scale
+      group.position.set((0.75 - view.x * 0.03) * scale, foot, 0)
     }
     if (this.own) this.own.group.visible = own !== null
     if (own) {
       own.land.scale.setScalar(scale)
-      own.land.position.x = (0.1 - view.x * 0.03) * scale
+      own.land.position.set((0.1 - view.x * 0.03) * scale, foot, 0)
     }
     this.haze.value = 0.06 + 0.05 * w.cover
     this.mist.value = w.mist
@@ -397,6 +400,20 @@ export class Sky {
     } else {
       offset.set(4 * Math.cos((up / 8) * Math.PI), 8, 6)
     }
+    // The shadow map covers what is on screen, moved along in steps so that the edges of the shadows do not crawl.
+    const wide = view.span / 2 + 2 > NEAR_SHADOW
+    this.centre.x = wide ? (BLOCK.x0 + BLOCK.x1) / 2 : Math.round(view.x / 2) * 2
+    this.centre.z = wide ? 0.9 : -0.3
+    this.sun.target.position.copy(this.centre)
+    const lens = this.sun.shadow.camera
+    const reach = wide ? (BLOCK.x1 - BLOCK.x0) / 2 + 3 : NEAR_SHADOW + 1
+    if (lens.top !== reach) {
+      lens.top = reach
+      lens.bottom = -reach
+      lens.right = wide ? 5.6 : 3
+      lens.left = -lens.right
+      lens.updateProjectionMatrix()
+    }
     offset.setLength(24).add(this.centre)
 
     // Storm light brings the lamps on as night does.
@@ -406,17 +423,19 @@ export class Sky {
     for (const c of this.clouds) {
       const x = (((c.x + this.drift * c.speed - view.x * 0.03) % BELT) + BELT) % BELT
       c.mesh.position.x = x - BELT / 2
+      c.mesh.position.y = c.y + lift
       c.mesh.userData.presence = c.weight * smooth((w.cover - c.from) / 0.14) * (1 - 0.5 * w.mist)
       c.mesh.visible = c.mesh.userData.presence > 0.002
       c.mesh.geometry = (own && c.cut) || c.plain
     }
     this.stars.value = smooth((now.night - 0.6) / 0.4) * (1 - w.cover) ** 1.5 * (1 - 0.8 * w.mist)
+    this.starField.position.y = lift
     this.starField.visible = !own && this.stars.value > 0.002
     this.moonlight.value = up > 8 ? 0 : smooth(Math.min(up, 8 - up) / 0.7) * (1 - 0.85 * w.cover) * (1 - 0.5 * w.mist)
     this.moon.visible = !own && this.moonlight.value > 0.002
     const passage = (up / 8) * Math.PI
     // It rides low, in the gap between the status chips and the stacks.
-    this.moon.position.set(this.camera.aspect * 0.4 * Math.cos(passage), 0.285 + 0.03 * Math.sin(passage), -0.03)
+    this.moon.position.set(this.camera.aspect * 0.4 * Math.cos(passage), 0.285 + lift + 0.03 * Math.sin(passage), -0.03)
 
     if (own) {
       // Here the sun itself is to be seen: up out of the hills in the east, high at noon, down over the sea.
@@ -426,15 +445,17 @@ export class Sky {
       this.sunlight.value = smooth(Math.min(day, 1 - day) / 0.04) * (1 - 0.9 * w.cover) * (1 - 0.7 * w.mist)
       own.sun.visible = this.sunlight.value > 0.002
       own.sun.position.x = reach * Math.cos(arc)
-      own.sun.position.y = 0.3 + 0.115 * Math.sin(arc)
+      own.sun.position.y = 0.3 + lift + 0.115 * Math.sin(arc)
       own.sun.rotation.z = -arc * 0.25
       own.sun.scale.setScalar(1.4)
       own.moon.scale.setScalar(1.4)
       own.moon.visible = this.moonlight.value > 0.002
       own.moon.position.x = reach * Math.cos(passage)
-      own.moon.position.y = 0.34 + 0.075 * Math.sin(passage)
+      own.moon.position.y = 0.34 + lift + 0.075 * Math.sin(passage)
+      own.stars.position.y = lift
       own.stars.visible = this.stars.value > 0.002
       this.blaze.value = smooth(Math.min(up, 5 - up) / 0.6) * (1 - 0.7 * w.cover)
+      if (own.bursts) own.bursts.position.y = lift
       if (own.bursts) own.bursts.visible = this.blaze.value > 0.002
       const low = (1 - Math.max(0, Math.sin(arc))) ** 1.5 * (1 - now.night)
       water.film(this.scratch.copy(horizon).lerp(top, now.night), 0.2 * low + 0.02 * now.night, now.night)
@@ -466,7 +487,7 @@ export class Sky {
       streak.position.set(
         view.x - width / 2 + ((((x - view.x) % width) + width) % width),
         RAIN.top - fallen,
-        BLOCK.z0 - 0.1 + ((seeds[i * 3 + 1] * 7.3 + seeds[i * 3 + 2]) % 1) * (BLOCK.z1 - BLOCK.z0 + 0.2),
+        TOWN_Z0 + ((seeds[i * 3 + 1] * 7.3 + seeds[i * 3 + 2]) % 1) * (BLOCK.z1 - TOWN_Z0 + 0.3),
       )
       streak.updateMatrix()
       this.rain.setMatrixAt(i, streak.matrix)

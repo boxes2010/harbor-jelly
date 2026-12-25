@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BLOCK, QUAY_TOP, TERMINAL_X0, ball, bar, bulb, chip, cone, cyl, fuse, pane, prism, rbox, slab } from '../kit'
+import { BLOCK, GOODS_Z0, QUAY_TOP, TERMINAL_X0, ball, bar, bulb, chip, cone, cyl, fuse, pane, prism, rbox, slab } from '../kit'
 import { GOODS, type GoodsId } from '../sim/game'
 import { C } from '../style'
 import type { Step } from './town'
@@ -7,11 +7,14 @@ import type { Step } from './town'
 const GROUND = QUAY_TOP + 0.006
 // The plots of the goods yard, two by two west of the terminal. The front pair is kept low, so that the pair
 // behind can be seen over it.
-const PLOT = { w: 1.02, d: 0.42 }
-const WEST = BLOCK.x0 + 0.65
-const EAST = TERMINAL_X0 - 0.65
-const FRONT = -0.42
-const BACK = -0.93
+// The buildings are modelled on a small scale and enlarged as they are set down, until a car there is as long as
+// one on the road and a storey as high as one in the town.
+const GROWN = 1.75
+const PLOT = { w: 1.02 * GROWN, d: 0.42 * GROWN }
+const WEST = BLOCK.x0 + 1.15
+const EAST = TERMINAL_X0 - 1.15
+const FRONT = -0.5
+const BACK = -1.32
 export const PLOTS: Record<GoodsId, [x: number, z: number]> = {
   cars: [WEST, FRONT], medicine: [WEST, BACK], electronics: [EAST, BACK], luxury: [EAST, FRONT],
 }
@@ -32,7 +35,7 @@ export function goodsGround(): THREE.Group {
       )
     }
   }
-  g.add(rbox(TERMINAL_X0 - BLOCK.x0 - 0.2, 0.04, 0.026, C.moss, (BLOCK.x0 + TERMINAL_X0) / 2, GROUND + 0.02, BLOCK.z0 + 0.03, 0.01))
+  g.add(rbox(TERMINAL_X0 - BLOCK.x0 - 0.2, 0.04, 0.026, C.moss, (BLOCK.x0 + TERMINAL_X0) / 2, GROUND + 0.02, GOODS_Z0 + 0.03, 0.01))
   return g
 }
 
@@ -208,6 +211,7 @@ export function goodsSteps(): Step[] {
     still.add(...parts())
     const [x, z] = PLOTS[id]
     still.position.set(x, GROUND + 0.004, z)
+    still.scale.setScalar(GROWN)
     return { place: id, step: i + 1, still: fuse(new THREE.Group().add(still)), loose: [], floaters: [], spinners: [] }
   }))
 }
