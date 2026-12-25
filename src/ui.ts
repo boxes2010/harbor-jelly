@@ -5,9 +5,9 @@ import '@fontsource/m-plus-rounded-1c/latin-900.css'
 import './ui.css'
 import type { Fx } from './fx'
 import {
-  CARGO_ICONS, CHECK, CLOSE, FLAG, HAMMER, HAT, ICONS, LOCK, MINUS, PENNANT, PLUS, SEAL, SHIP, SLIDERS, SWAP, TRADE_ICONS, UP, WATCH,
+  CARGO_ICONS, CHECK, CLOSE, FLAG, HAMMER, HAT, ICONS, LOCK, MINUS, NEXT, PENNANT, PLUS, SEAL, SHIP, SLIDERS, SWAP, TRADE_ICONS, UP, WATCH,
   WORKS_ICONS,
-  ZOOM_IN, ZOOM_OUT, hat, portIcon,
+  hat, portIcon,
 } from './icons'
 import { GRADES, PAY, SKILL, TRADES, WAGE, pace, promotable, wage, type Post, type Trade, type Worker } from './sim/crew'
 import { BLOCK, LIVERIES } from './kit'
@@ -72,7 +72,7 @@ const FOLDERS: Record<Tab, Folder[]> = {
   ],
   port: [
     { id: 'harbours', name: 'Harbours', icon: FLAG }, { id: 'delays', name: 'Delays', icon: WATCH },
-    { id: 'record', name: 'Record', icon: SEAL }, { id: 'settings', name: 'Settings', icon: SLIDERS },
+    { id: 'record', name: 'Record', icon: SEAL },
   ],
 }
 // A picked berth has folders of its own: what can be bought for it, and how it is run.
@@ -195,7 +195,9 @@ export interface UIHooks {
   // The harbour a new player starts from.
   begin: (port: Port) => void
   // Switch between the close view and the whole port.
-  zoom: () => void
+  // Brings the view a step nearer (1) or further off (-1), and says whether there is such a step left.
+  zoom: (by: number) => void
+  zooms: (by: number, managing: boolean) => boolean
 }
 
 export class UI {
@@ -248,11 +250,17 @@ export class UI {
     el('#rail').innerHTML = `<i class="grip" title="Drag to move the strip"></i>${TABS.map(({ id, name, icon }) =>
       `<button class="tab" data-do="tab" data-arg="${id}"><span>${icon}</span>${name}<i class="dot"></i></button>`).join('')}`
     el('#side').innerHTML = this.panelHtml()
+    el('#corner').innerHTML = this.cornerHtml()
+    el('#menu').innerHTML = this.menuHtml()
     if (!game.begun) this.offerStart()
     fx.onLand = () => this.kick(el('#cash'), 'bump')
     fx.onWindfall = () => this.kick(el('#cash'), 'jackpot')
 
     document.addEventListener('click', (e) => this.click(e))
+    // The settings go away at a press anywhere else.
+    document.addEventListener('pointerdown', (e) => {
+      if (!(e.target as HTMLElement).closest('#menu, #corner')) this.showMenu(false)
+    })
     // A card pinned by the ?hover dev switch stays put whatever the real pointer does.
     const side = el('#side')
     if (!options.hover) {
@@ -275,6 +283,7 @@ export class UI {
       const row = (e.target as HTMLElement).closest('.items, .roster')
       if (row && Math.abs(e.deltaY) > Math.abs(e.deltaX)) row.scrollLeft += e.deltaY
     }, { passive: true })
+    side.addEventListener('scroll', () => this.rowEnds(), { capture: true, passive: true })
 
     // ?panel=build, or ?panel=build/yard for one of its folders.
     const [wanted, folder] = options.open?.split('/') ?? []
@@ -368,6 +377,10 @@ export class UI {
   // The arrow keys flip through the folders of the open tab. Says whether the key was wanted.
   key(key: string): boolean {
     const { section } = this
+    if (key === 'Escape' && !el('#menu').hidden) {
+      this.showMenu(false)
+      return true
+    }
     if (!section) return false
     if (key === 'Escape') this.open(null)
     const by = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
@@ -444,6 +457,42 @@ export class UI {
     this.setFocus(this.pinned)
     this.terminal.mark(this.marked ?? this.pointed)
     this.refresh()
+  }
+
+  private showMenu(on: boolean): void {
+    el('#menu').hidden = !on
+    el('#gear').setAttribute('aria-expanded', String(on))
+  }
+
+  // The row of the open folder that can run on past the panel's edge.
+  private get row(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('#side section.on .page.on.items, #side section.on .roster')
+  }
+
+  // Says that a row goes on: it fades out on that side, with an arrow there and the number of things still to come,
+  // and a bar under it shows how far along it is.
+  private rowEnds(): void {
+    const { row } = this
+    const over = row ? row.scrollWidth - row.clientWidth : 0
+    const long = over > 4
+    const at = long ? row!.scrollLeft : 0
+    const ends = { back: at > 4, on: long && at < over - 4 }
+    for (const [way, more] of Object.entries(ends)) {
+      row?.classList.toggle(`more-${way}`, more)
+      el(`#side .more.${way}`).hidden = !more
+    }
+    el('#side .track').hidden = !long
+    if (!long) return
+    const edge = row!.getBoundingClientRect()
+    const beyond = all('.card, .deal, .hand', row!).filter((thing) => {
+      const { left, width } = thing.getBoundingClientRect()
+      return left + width * 0.6 > edge.right
+    }).length
+    this.put(el('#side .more.on b'), beyond ? `+${beyond}` : '')
+    for (const arrow of all('#side .more')) arrow.style.top = `${row!.offsetTop + row!.offsetHeight / 2}px`
+    const thumb = el('#side .track i')
+    thumb.style.width = `${(row!.clientWidth / row!.scrollWidth) * 100}%`
+    thumb.style.left = `${(at / row!.scrollWidth) * 100}%`
   }
 
   // The card under the pointer. It also shows its blueprint in the world.
@@ -720,7 +769,6 @@ export class UI {
         <span class="token">${SEAL}</span><b></b><span class="stamps">${'<i></i>'.repeat(STAMPS_PER_PERMIT)}</span></div>
       <div class="chip" id="company" data-with="port" title="The company's own money: ${COMPANY_SHARE * 100}% of everything your ports take in. It founds new ports, and a port's own cash cannot.">
         <span class="cap">Company</span><span class="token">${FLAG}</span><b></b></div>
-      <button class="chip" id="view" data-do="zoom"></button>
       <div class="chip" id="cash" title="This port's cash, and what it has been clearing a minute after wages and the company's ${COMPANY_SHARE * 100}%. It pays for everything built here. Wages are paid every minute."><i class="coin"></i><span class="sum"><b id="money"></b><small id="rate"></small></span></div>`
   }
 
@@ -738,7 +786,31 @@ export class UI {
       <section data-tab="crew">${this.crewHtml()}</section>
       <section data-tab="ships">${this.shipsHtml()}</section>
       <section data-tab="port">${this.portHtml()}</section>
-      <section data-tab="berth"></section>`
+      <section data-tab="berth"></section>
+      <button class="more back" data-do="slide" data-arg="-1" aria-label="Back along the row" hidden>${NEXT}</button>
+      <button class="more on" data-do="slide" data-arg="1" aria-label="More along the row" hidden>${NEXT}<b></b></button>
+      <i class="track" hidden><i></i></i>`
+  }
+
+  // Bottom right, always there: nearer, further off, and the settings.
+  private cornerHtml(): string {
+    return `
+      <button class="round" data-do="zoom" data-arg="1" title="Zoom in">${PLUS}</button>
+      <button class="round" data-do="zoom" data-arg="-1" title="Zoom out">${MINUS}</button>
+      <button class="round" id="gear" data-do="menu" title="Settings" aria-expanded="false" aria-controls="menu">${SLIDERS}</button>`
+  }
+
+  private menuHtml(): string {
+    const toggle = (action: string, name: string, note: string) => `
+      <button class="switch" data-do="${action}" role="switch" title="${note}"><b>${name}</b><i></i></button>`
+    return `
+      <h2>Settings</h2>
+      ${toggle('sound', 'Sound', 'Chimes for events, bonuses and purchases')}
+      ${toggle('quiet', 'Quiet mode', 'Hold events until switched off')}
+      ${toggle('god', 'God mode', 'Build with no cash, permits or crews')}
+      <div class="speeds" title="Runs the whole game faster, for testing. It goes back to normal when the game is closed."><b>Speed</b>${SPEEDS.map((n) =>
+        `<button class="pick" data-do="speed" data-arg="${n}">${n}×</button>`).join('')}</div>
+      <footer><button class="btn danger" data-do="reset"></button><button class="btn" data-do="quit">Quit</button></footer>`
   }
 
   // One thing on offer. In the build tab the port picks the place; on a clicked thing the place is that thing.
@@ -1151,8 +1223,6 @@ export class UI {
 
   private portHtml(): string {
     const page = (id: string, kind: string, body: string) => `<div class="page ${kind}" data-page="${id}">${body}</div>`
-    const toggle = (action: string, name: string, note: string) => `
-      <button class="switch" data-do="${action}" role="switch" data-tip="<b>${name}</b><span>${note}.</span>"><i></i><b>${name}</b></button>`
     return page('harbours', 'items', this.game.ports.map((port, i) => `
         <article class="card harbour" data-harbour="${i}" style="--stage: var(--c-navy)">
           <span class="icon">${portIcon(port.def)}</span>
@@ -1162,13 +1232,6 @@ export class UI {
       + page('delays', 'delays', DELAYS.map(([cause, label, long]) =>
         `<div class="delay" data-cause="${cause}" data-tip="<b>${label}</b><span>${long}.</span>"><span>${label}</span><i class="bar"><i></i></i></div>`).join(''))
       + page('record', 'stats', RECORD.map(([key, label]) => `<div class="stat" data-stat="${key}"><span>${label}</span><b></b></div>`).join(''))
-      + page('settings', 'settings', `
-        ${toggle('sound', 'Sound', 'Chimes for events, bonuses and purchases')}
-        ${toggle('quiet', 'Quiet mode', 'Hold events until switched off')}
-        ${toggle('god', 'God mode', 'Build with no cash, permits or crews')}
-        <span class="pair"><button class="btn danger" data-do="reset"></button><button class="btn" data-do="quit">Quit</button></span>
-        <div class="speeds" data-tip="<b>Speed</b><span>Runs the whole game faster, for testing. Events answer themselves if you are too slow. It goes back to normal when the game is closed.</span>">${SPEEDS.map((n) =>
-          `<button class="pick" data-do="speed" data-arg="${n}">${n}×</button>`).join('')}</div>`)
   }
 
   private click(e: MouseEvent): void {
@@ -1302,7 +1365,13 @@ export class UI {
         el('#start').hidden = true
         this.hooks.begin(game.ports[Number(arg)])
         break
-      case 'zoom': this.hooks.zoom(); break
+      case 'zoom': this.hooks.zoom(Number(arg)); break
+      case 'menu': this.showMenu(!!el('#menu').hidden); break
+      case 'slide': {
+        const { row } = this
+        row?.scrollBy({ left: Number(arg) * (row.clientWidth - 60), behavior: 'smooth' })
+        break
+      }
       case 'choice': this.events.choose(Number(arg)); break
       case 'quiet': game.quiet = !game.quiet; game.save(); break
       case 'god': game.god = !game.god; game.save(); break
@@ -1437,6 +1506,7 @@ export class UI {
     if (section === 'port') this.updatePort()
     this.says()
     this.bubble()
+    this.rowEnds()
     this.eventCard()
     this.toast()
   }
@@ -1599,14 +1669,13 @@ export class UI {
     el('#crews .ring').style.cssText = `--v: ${full ? 100 : port.training * 100}%; --tone: var(--c-${full ? 'green' : 'amber'})`
 
     const local = this.local()
-    for (const chip of all('#hud .chip:not(#cash, #view, #speed, #rush, #halt)')) {
+    for (const chip of all('#hud .chip:not(#cash, #speed, #rush, #halt)')) {
       const wanted = tab !== null && (chip.dataset.with ?? '').split(' ').includes(tab)
       chip.hidden = !chip.classList.contains('warn') && !(wanted && (chip.id !== 'local' || local))
         && !(chip.id === 'permits' && performance.now() < this.stampsUntil)
     }
-    el('#view').hidden = tab !== null
-    this.put(el('#view'), game.wide ? ZOOM_IN : ZOOM_OUT)
-    el('#view').title = game.wide ? 'Close view' : 'Show the whole port'
+    for (const button of all('#corner [data-do=zoom]')) button.setAttribute('aria-disabled', String(!this.hooks.zooms(Number(button.dataset.arg), this.managing)))
+    this.updateMenu()
     this.marks()
   }
 
@@ -1707,6 +1776,10 @@ export class UI {
           + (state === 'short' ? `<strong>Need ${dollars(price - game.company)} more</strong>` : ''))
     }
 
+  }
+
+  private updateMenu(): void {
+    const { game } = this
     el('.switch[data-do=quiet]').setAttribute('aria-checked', String(game.quiet))
     for (const button of all('.speeds .pick')) button.setAttribute('aria-pressed', String(Number(button.dataset.arg) === game.speed))
     el('.switch[data-do=god]').setAttribute('aria-checked', String(game.god))
@@ -1767,7 +1840,6 @@ export class UI {
       case 'port/harbours': return 'New harbours are paid for by the company.'
       case 'port/delays': return 'Where time is being lost right now.'
       case 'port/record': return `${port.def.name} so far.`
-      case 'port/settings': return ''
       case 'berth/lines': return port.contracts.length ? `Keep a line's ships for berth ${this.berth + 1}.` : 'Sign a shipping line first.'
       case 'berth/turn': return 'Sells what stands here and builds something else.'
       case 'berth/builds': return 'What the slip builds for customers.'

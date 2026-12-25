@@ -305,7 +305,7 @@ export const TOWN: (Upgrade & { id: TownId })[] = ([
   ['cafes', 'Cafés', 5, 800, 5.5, 'Tables under parasols, and people to sit at them.'],
   ['promenade', 'Promenade', 5, 600, 6, 'Benches and people by the water.'],
   ['jetty', 'Town boats', 5, 1500, 5, 'Boats of the town\'s own, moored at the jetty.'],
-  ['landmarks', 'Landmarks', 6, 3000, 3.6, 'The buildings a harbour is known by. Each has its own.'],
+  ['landmarks', 'Landmarks', 6, 3000, 3.6, 'What each harbour is known by.'],
   ['cats', 'Harbour cats', 8, 500, 3.2, 'Another stray given a home. Each picks a spot and stays there.'],
 ] as const).map(([id, name, max, first, step, desc]) => ({
   id, name, max, desc, stage: 'Town', cost: (n: number) => first * step ** n, effect: appeal,

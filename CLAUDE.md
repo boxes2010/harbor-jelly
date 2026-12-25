@@ -8,7 +8,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `npm run dist` packages the desktop app into `release/` (unsigned; no app icon yet).
 - `npm run shot` builds and saves a screenshot to `shot.png` after 7 seconds, using a throwaway save.
 - Dev switches go in the URL query, or in `HARBOR_QUERY` for Electron (for example `HARBOR_QUERY="fresh=1&ff=600" npm run shot`):
-  `fresh` ignores and never writes the save, `ff=<seconds>` fast-forwards and logs a `STATS` line, `speed=<n>` (as the Port tab's Speed),
+  `fresh` ignores and never writes the save, `ff=<seconds>` fast-forwards and logs a `STATS` line, `speed=<n>` (as Speed in the settings),
   `money=<n>` (the port on screen), `company=<n>`, `start` (the choice of a first harbour), `levels=max`, `events` (an event every 40 s), `panel=build|goods|town|crew|ships|port`
   (`panel=build/yard` for one of its folders),
   `hover=<upgrade id>` (pins a build card and its blueprint), `press=<css selector>` (clicks it after 5 s;
@@ -136,10 +136,10 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   `ENGINES` or `FITS`.
 - Never let a rule lock the player in. Late ships earn no stamps, so the advice offers dropping a line, and the
   Ships tab says how busy the berths would get before a line is signed.
-- God mode (`Game.god`, a switch in the Port tab) makes every price free: nothing is short and nothing is
+- God mode (`Game.god`, a switch in the settings) makes every price free: nothing is short and nothing is
   deducted, so real balances are untouched. Prerequisites still apply. Keep it working when adding a resource:
   `Game.lacks` and `Game.pay` are the only two places that need to know.
-- The Port tab's Speed (`Game.speed`, 1 to 500 times) is for testing and is never saved. `rush()` in `main.ts`
+- The settings' Speed (`Game.speed`, 1 to 500 times) is for testing and is never saved. `rush()` in `main.ts`
   repeats the ordinary small step of the simulation, never a longer one, and leaves out coins, wakes, chimes and
   notifications (`Terminal.hasty` also looks the roster over only four times a second); the chip shows the speed really reached. It plays on the real save unless `fresh=1` is given.
 - Environmental limits (an emissions cap) are planned but not built.
@@ -148,6 +148,11 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   Clicking something in the port (`Terminal.pick` finds it, `UI.pick` says where it leads) opens its folder at that
   place. A berth has folders of its own: its cranes or gangs, how it is run, and what it can be turned into. In a tab's own
   folders the port chooses the place.
+- The corner at the bottom right (`#corner`) has the zoom buttons and the one settings button. Everything that is about
+  the program and not the port (sound, quiet mode, god mode, speed, starting over, quitting) goes in its menu
+  (`#menu`), never in a tab. The zoom buttons go in steps (`ZOOM` in `main.ts`), and out past the close view is the whole port.
+- A row of cards that goes on past the panel says so (`rowEnds` in `ui.ts`): it fades at that end and an arrow there
+  carries the count of what is still to come. A new kind of row has to be found by the `row` getter to get this.
 - The advice has no line of its own on screen. `UI.advice` finds the folder that holds the answer, which gets a red
   dot, shows the words, and is where its tab opens. When the answer is in no link of the chain, `Diagnosis.act`
   says whether it lies in hiring, in the lines, or in waiting. Keep every text of `Terminal.diagnosis` under some

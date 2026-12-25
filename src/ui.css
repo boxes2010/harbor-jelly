@@ -95,8 +95,6 @@ svg { display: block; width: 100%; height: 100%; }
 .mark { width: 7px; height: 7px; border-radius: 50%; background: var(--c-green); }
 .port.alarm .mark { background: var(--c-signalRed); --stage: var(--c-signalRed); animation: hot 1.2s ease-in-out infinite; }
 /* Close view or the whole port. */
-#view { width: 28px; padding: 8px; }
-#view:hover { background: var(--c-tile); }
 #cash { height: 36px; padding: 0 15px 0 10px; border-radius: 18px; gap: 8px; }
 #cash .coin { width: 17px; height: 17px; }
 #cash .sum { display: grid; justify-items: end; }
@@ -179,6 +177,25 @@ svg { display: block; width: 100%; height: 100%; }
 .job b { font: 800 13px/1.2 var(--font); }
 .job small { font: 700 11px/1.2 var(--font); color: var(--c-inkSoft); }
 .job .bar i { background: var(--c-signalBlue); }
+
+/* A row that goes on past the edge fades out there, under an arrow that hangs over the edge and says how many more. */
+.more-on { mask-image: linear-gradient(to left, transparent 6px, black 46px); }
+.more-back { mask-image: linear-gradient(to right, transparent 4px, black 18px); }
+.more-on.more-back { mask-image: linear-gradient(to right, transparent 4px, black 18px calc(100% - 46px), transparent calc(100% - 6px)); }
+.more {
+  position: absolute; z-index: 2; right: -15px; display: grid; justify-items: center; gap: 3px; width: 30px; padding: 9px 0; border: 0;
+  border-radius: 15px; background: var(--c-ink); color: var(--c-white); transform: translateY(-50%);
+  box-shadow: 0 0 0 2px var(--c-enamel), 0 3px 8px var(--shade); animation: more-on 0.9s;
+}
+.more svg { width: 13px; height: 13px; }
+.more b { font: 900 11px/1 var(--font); font-variant-numeric: tabular-nums; }
+.more b:empty { display: none; }
+.more.back { left: -10px; right: auto; width: 24px; padding: 13px 0; border-radius: 12px; animation: none; }
+.more.back svg { transform: scaleX(-1); }
+.more:hover { background: var(--c-blueprint); }
+.track { position: absolute; left: 50%; bottom: 4px; width: 64px; height: 3px; margin-left: -32px; border-radius: 2px; background: var(--well); }
+.track i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--c-inkSoft); }
+@keyframes more-on { 25%, 70% { translate: 5px 0; } 0%, 48%, 100% { translate: 0 0; } }
 
 /* A card is its picture, its name, its level and its price. */
 .card {
@@ -375,7 +392,7 @@ svg { display: block; width: 100%; height: 100%; }
 .hand.promotable .ready { display: block; }
 .swapping .hand:not(.on) { box-shadow: inset 0 0 0 2px var(--c-signalYellow); outline: none; }
 
-/* Port: where time is lost, the record so far, settings. */
+/* Port: where time is lost, and the record so far. */
 .delays.on { flex: 1; display: grid; grid-template-columns: 1fr 1fr; align-content: space-evenly; gap: 0 16px; }
 .delay { display: grid; grid-template-columns: 1fr 46px; align-items: center; gap: 8px; font: 700 11.5px/1.2 var(--font); white-space: nowrap; }
 .bar { height: 7px; border-radius: 4px; background: var(--well); overflow: hidden; }
@@ -396,11 +413,27 @@ svg { display: block; width: 100%; height: 100%; }
 .card.harbour[data-state='max'] .icon { opacity: 1; filter: none; }
 .card.harbour[data-state='max'] .btn { background: var(--c-tile); box-shadow: inset 0 0 0 1.5px var(--line); }
 .card.harbour.here { box-shadow: inset 0 0 0 2px var(--c-ink); }
-.pair { display: flex; gap: 8px; }
-.settings.on { flex: 1; display: grid; grid-template-columns: 1fr 1fr; align-content: space-evenly; justify-items: start; align-items: center; }
+/* Bottom right: nearer, further off, and the settings, which open beside them. */
+#corner { position: fixed; right: 10px; bottom: 10px; z-index: 6; display: grid; gap: 6px; }
+.round {
+  width: 30px; height: 30px; padding: 9px; border: 0; border-radius: 50%; background: var(--c-enamel); color: var(--c-ink);
+  box-shadow: 0 0 0 1.5px var(--line), 0 4px 10px var(--shade);
+}
+.round:hover { background: var(--c-tile); }
+.round[aria-disabled='true'] { cursor: default; color: color-mix(in srgb, var(--c-ink) 28%, transparent); }
+#gear { padding: 5px; }
+#gear[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--c-blueprint); }
+#menu {
+  position: fixed; right: 48px; bottom: 10px; z-index: 10; width: 236px; box-sizing: border-box; padding: 10px 14px 14px; display: grid; gap: 9px;
+  border-radius: 16px; background: var(--c-enamel); box-shadow: 0 0 0 1.5px var(--line), 0 4px 10px var(--shade);
+}
+#menu h2 { margin: 0; font: 900 15px/1.2 var(--font); }
+#menu .switch { justify-content: space-between; }
+#menu footer { display: flex; justify-content: space-between; padding-top: 2px; }
 /* How fast the game runs, for testing. */
-.speeds { grid-column: 1 / -1; display: flex; gap: 4px; }
-.speeds .pick { padding: 0 7px; }
+.speeds { display: flex; align-items: center; gap: 3px; }
+.speeds b { margin-right: auto; font: 800 11.5px/1.2 var(--font); }
+.speeds .pick { padding: 0 5px; }
 #speed { cursor: pointer; background: var(--c-ink); color: var(--c-white); }
 .switch { display: flex; align-items: center; gap: 9px; padding: 0; border: 0; background: none; text-align: left; }
 .switch i {

@@ -50,6 +50,11 @@ const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 1, 400)
 let viewX = 0
 let pan = 0
 let looking = ''
+// How many steps the player has zoomed in: on the close view, and on what an open folder looks at (below nothing is
+// further off). The latter starts afresh with each folder.
+const ZOOM = { step: 1.5, most: 2 }
+let near = 0
+let nearer = 0
 // Where the camera is now: the middle of the picture, the height it takes in, and how far it is moved up or down.
 const cam = { x: 0, tall: VIEW.height, shift: 0 }
 // What the close view really shows: a very wide window sees more than the nominal width, and a narrow one less, or
@@ -61,21 +66,22 @@ const clamp = (x: number, from: number, to: number) => Math.min(Math.max(from, t
 function goal(look: Look | null): { x: number; tall: number; shift: number } {
   const { aspect } = camera
   if (look) {
-    if (look.key !== looking) pan = 0
+    if (look.key !== looking) pan = nearer = 0
     looking = look.key
-    const wide = look.tall * aspect
+    const tall = Math.min(FULL_WIDTH / aspect, look.tall / ZOOM.step ** nearer)
+    const wide = tall * aspect
     const covered = (PANEL / window.innerWidth) * wide
     const from = WEST + wide / 2 - covered
     const to = Math.max(from, WEST + FULL_WIDTH - wide / 2)
     const at = look.x - covered / 2
     pan = clamp(pan, from - clamp(at, from, to), to - clamp(at, from, to))
-    return { x: clamp(at, from, to) + pan, tall: look.tall, shift: look.shift }
+    return { x: clamp(at, from, to) + pan, tall, shift: (look.shift * look.tall) / tall }
   }
   looking = ''
-  const half = closeWidth() / 2
+  const half = closeWidth() / ZOOM.step ** near / 2
   viewX = half * 2 >= FULL_WIDTH ? WEST + FULL_WIDTH / 2 : clamp(viewX, WEST + half, WEST + FULL_WIDTH - half)
   return game.wide ? { x: WEST + FULL_WIDTH / 2, tall: Math.max(FULL_WIDTH / aspect, VIEW.height), shift: 0 }
-    : { x: viewX, tall: closeWidth() / aspect, shift: 0 }
+    : { x: viewX, tall: (half * 2) / aspect, shift: 0 }
 }
 function aim(): void {
   const w = window.innerWidth
@@ -313,7 +319,7 @@ const closeUp = () => ui.managing || !game.wide
 // Slides the view by this share of the strip's width. The camera eases after it.
 function slide(share: number): void {
   if (ui.managing) pan += share * cam.tall * camera.aspect
-  else if (!game.wide) viewX += share * closeWidth()
+  else if (!game.wide) viewX += share * cam.tall * camera.aspect
 }
 const canvas = renderer.domElement
 // The pointer's last position while it is held down on the world, and how far it has travelled since the press.
@@ -424,6 +430,12 @@ function travel(index: number): void {
   }, WIPE_HALF)
 }
 
+// Whether there is a step left to zoom in (1) or out (-1). Out goes as far as the whole port.
+function zooms(by: number, managing: boolean): boolean {
+  if (managing) return by > 0 ? nearer < ZOOM.most : cam.tall < (FULL_WIDTH / camera.aspect) * 0.98 && nearer > -ZOOM.most * 2
+  return by > 0 ? game.wide || near < ZOOM.most : !game.wide
+}
+
 const ui = new UI(game, events, fx, {
   terminal: (port) => worlds.find((world) => world.port === port)?.terminal ?? null,
   travel,
@@ -442,10 +454,15 @@ const ui = new UI(game, events, fx, {
     show()
     ui.portChanged()
   },
-  zoom: () => {
-    game.wide = !game.wide
+  zoom: (by) => {
+    if (!zooms(by, ui.managing)) return
+    if (ui.managing) nearer += by
+    else if (game.wide) game.wide = false
+    else if (near + by < 0) game.wide = true
+    else near += by
     game.save()
   },
+  zooms,
 }, { open: params.get('panel'), hover: params.get('hover'), pick: params.get('pick'), alerts: !fresh })
 fx.enabled = true
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches

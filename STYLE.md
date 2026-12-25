@@ -145,6 +145,10 @@ The interface is part of the toy: enamel pieces and painted tokens, not app chro
   few cards, three to a view. Nothing lies along the bottom of the strip.
 - **The picture is the card.** A card shows what it is as a picture 48 px across, its name in one line, its level as
   marks (or a count past eight) and its price as the button. No sentence is ever printed on a card.
+- **A row that goes on says so.** Cards that run past the panel fade out at that edge, under a dark arrow button with
+  the number of cards still to come, and a short track below shows how far along the row is. The arrow back is plain.
+- **Three round buttons** stand in the bottom right corner: nearer, further off, and the settings. The settings open
+  as a small sheet beside them. Nothing else goes in that corner.
 - **One line of words.** Under a folder's name there are two rows of 12 px type at most, some 90 letters: what the
   card under the pointer does, or else the port's advice if this is the folder it is about, or else how things stand.
   Whatever needs more (`data-tip`) stands in a dark note beside the panel while the pointer is on it, never over

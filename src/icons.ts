@@ -153,11 +153,6 @@ export const CHECK = svg(
 export const CLOSE = svg(
   `<path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`, 12)
 
-const lens = `<circle cx="5" cy="5" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/>`
-  + `<path d="M7.6 7.6l2.9 2.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`
-export const ZOOM_IN = svg(lens + `<path d="M3.5 5h3M5 3.5v3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>`, 12)
-export const ZOOM_OUT = svg(lens + `<path d="M3.5 5h3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>`, 12)
-
 // The two things besides cash that building can take: a council permit and a trained crew.
 export const SEAL = svg(
   `<path d="M5 10.4L3.4 15.4l2.9-1.3 1.5 2.3 1.3-5z" ${fill('maroon')}/><path d="M11 10.4l1.6 5-2.9-1.3-1.5 2.3-1.3-5z" ${fill('maroon')}/>`
@@ -229,6 +224,8 @@ export const hat = (grade: number) => svg(
 export const HAMMER = svg(
   line('M7 28L19 13', 'timber', 4)
   + `<path d="M12 6.5l13 10.6 3-3.6q1-1.3-.3-2.4L18.5 3.7q-1.4-1-2.6.2z" ${fill('slate')} stroke="var(--c-slate)" stroke-width="1.5" stroke-linejoin="round"/>`)
+export const NEXT = svg(
+  `<path d="M4.2 2.4L8 6l-3.8 3.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`, 12)
 export const SLIDERS = svg(
   line('M4 9h24M4 16h24M4 23h24', 'slate', 2.6) + `<circle cx="20" cy="9" r="4" ${fill('signalRed')}/><circle cx="10" cy="16" r="4" ${fill('signalYellow')}/>`
   + `<circle cx="22" cy="23" r="4" ${fill('signalBlue')}/>`)
