@@ -1,3 +1,4 @@
+import { PLAIN } from '../kit'
 import { C } from '../style'
 import { GRADES, PAY, WAGE, applicant, hand, promotable, samePost, wage, type Post, type Trade, type Worker } from './crew'
 import { BERTH_X, CLASSES, type ClassId } from './layout'
@@ -23,10 +24,11 @@ export const COMPANY_SHARE = 0.05
 // What a new port opens with, before its size is counted.
 const START_CASH = 600
 // What the company pays for its next port of the smallest size, by how many it has already. A built-out port
-// brings the company about $135,000 over a working day and the night after it. The first few come easily; from
-// then on the price keeps step with the ports paying for it, so that the wait never shrinks to nothing.
-const FOUNDING = [250_000, 2_000_000, 6_500_000, 13_000_000, 19_500_000]
-const FOUNDING_STEP = 4_500_000
+// brings the company about $1 million over a working day and the night after it, with its goods yard and its town
+// finished, and a tenth of that with only its quay. The first few come easily; from then on the price keeps step
+// with the ports paying for it, so that the wait never shrinks to nothing.
+const FOUNDING = [75_000, 2_000_000, 8_000_000, 30_000_000, 75_000_000]
+const FOUNDING_STEP = 30_000_000
 // Permits that come with a founded port, enough for its second berth. Without them a harbour with a hard rule of
 // its own (Shanghai and its typhoons) can sit at one berth, too late with its ships to earn the permits for another.
 export const FOUNDING_PERMITS = 2
@@ -41,17 +43,19 @@ export interface Price {
 
 export type UpgradeId =
   | 'berth' | 'dredge' | 'tug' | 'gang' | 'crane' | 'craneSpeed' | 'carrier' | 'carrierSpeed'
-  | 'yardBlock' | 'stackHeight' | 'yardCrane' | 'gate' | TownId
+  | 'yardBlock' | 'stackHeight' | 'yardCrane' | 'gate' | TownId | GoodsId
 // What the town beside the port can be given.
 export type TownId = 'homes' | 'gardens' | 'lamps' | 'market' | 'cafes' | 'promenade' | 'jetty' | 'landmarks' | 'cats'
+// The better goods a port can learn to handle, each at a building of its own in the goods yard.
+export type GoodsId = 'cars' | 'medicine' | 'electronics' | 'luxury'
 
 // The four links of the port's chain, in the order a box passes through them.
 export type ChainStage = 'Berth' | 'Cranes' | 'Yard' | 'Gate'
 
 export interface Upgrade {
   id: UpgradeId
-  // The link of the chain it belongs to, or the town, which is no link of it.
-  stage: ChainStage | 'Town'
+  // The link of the chain it belongs to, or the town or the goods yard, which are no links of it.
+  stage: ChainStage | 'Town' | 'Goods'
   name: string
   // One short line for the card, then the full sentence, then what the next level changes.
   effect: (level: number) => string
@@ -69,6 +73,7 @@ const OPENING = [0.25, 0.4, 0.55, 0.7, 0.85]
 const FULL_PRICE: UpgradeId[] = [
   'berth', 'dredge', 'gang',
   'homes', 'gardens', 'lamps', 'market', 'cafes', 'promenade', 'jetty', 'landmarks', 'cats',
+  'cars', 'medicine', 'electronics', 'luxury',
 ]
 
 const SIZES = ['Feeder', 'Panamax', 'Neo-Panamax']
@@ -312,7 +317,29 @@ export const TOWN_RANKS = [
   { from: 0, name: 'Hamlet' }, { from: 8, name: 'Village' }, { from: 20, name: 'Town' }, { from: 36, name: 'City' },
   { from: 53, name: 'Pride of the coast' },
 ]
-export const upgradeOf = (id: UpgradeId): Upgrade => [...UPGRADES, ...TOWN].find((u) => u.id === id)!
+
+// The better goods. Nothing here moves a box faster either: a full port can only lift so many, so past that point
+// it grows by what is in them. Every step of a building makes `GOODS_SHARE` more of the boxes on every ship its
+// kind, and each of those pays `pays` times the ordinary fee. `livery` is the colour its boxes come in.
+export const GOODS_SHARE = 0.025
+export const GOODS_STEPS = 8
+// How far the building before has to be along before the next can be started.
+export const GOODS_READY = 4
+export const GOODS: (Upgrade & { id: GoodsId; kind: string; pays: number; livery: number })[] = ([
+  ['cars', 'Car hall', 'Cars', 4, 8000, 'Cars, shipped in grey boxes and made ready for the road.'],
+  ['medicine', 'Cold store', 'Medicine', 8, 50_000, 'Medicine, shipped in green boxes and kept cold to the degree.'],
+  ['electronics', 'Tech hall', 'Electronics', 16, 250_000, 'Electronics, shipped in yellow boxes and tested before they leave.'],
+  ['luxury', 'Treasure house', 'Luxury goods', 32, 1_000_000, 'Watches, silk and paintings, shipped in black boxes under guard.'],
+] as const).map(([id, name, kind, pays, first, desc], i) => ({
+  id, name, kind, pays, livery: PLAIN + i, max: GOODS_STEPS, stage: 'Goods', cost: (n: number) => first * 1.35 ** n,
+  desc: `${desc} Each pays ${pays} times an ordinary box.`,
+  // Breaking the ground takes the council's leave. What is added to a building after that does not.
+  permits: (n: number) => (n === 0 ? i + 1 : 0),
+  effect: () => `${kind} in more boxes`,
+  delta: (n: number) => `${kind} in ${percent(n * GOODS_SHARE)} → ${percent((n + 1) * GOODS_SHARE)} of boxes`,
+}))
+const percent = (share: number) => `${+(share * 100).toFixed(1)}%`
+export const upgradeOf = (id: UpgradeId): Upgrade => [...UPGRADES, ...TOWN, ...GOODS].find((u) => u.id === id)!
 
 export interface Contract {
   id: string
@@ -650,6 +677,7 @@ export class Port {
     berth: 0, dredge: 0, tug: 0, gang: 0, crane: 0, craneSpeed: 0, carrier: 0, carrierSpeed: 0,
     yardBlock: 0, stackHeight: 0, yardCrane: 0, gate: 0,
     homes: 0, gardens: 0, lamps: 0, market: 0, cafes: 0, promenade: 0, jetty: 0, landmarks: 0, cats: 0,
+    cars: 0, medicine: 0, electronics: 0, luxury: 0,
   }
   contracts: string[]
   stats = { boxes: 0, ships: 0, onTime: 0, late: 0, trucks: 0, diverted: 0, earned: 0, share: 0, wages: 0, best: 0, jobs: 0 }
@@ -723,6 +751,25 @@ export class Port {
 
   get appeal(): number {
     return 1 + TOWN_PAYS * this.townSteps
+  }
+
+  // The colour, and so the contents, of the next box through the port: one of the better goods as often as their
+  // buildings allow, or else one of the ordinary ones given.
+  paint(plain: readonly number[], chance: () => number): number {
+    if (GOODS.some(({ id }) => this.levels[id])) {
+      let draw = chance()
+      for (const { id, livery } of GOODS) if ((draw -= this.levels[id] * GOODS_SHARE) < 0) return livery
+    }
+    return plain[Math.floor(chance() * plain.length)]
+  }
+
+  // How many times the ordinary fee a box pays, by its colour, and what that comes to over all of them.
+  worthOf(color: number): number {
+    return GOODS.find(({ livery }) => livery === color)?.pays ?? 1
+  }
+
+  get worth(): number {
+    return GOODS.reduce((sum, { id, pays }) => sum + this.levels[id] * GOODS_SHARE * (pays - 1), 1)
   }
 
   // What the port has kept: its takings less the company's cut and the wages.
@@ -1016,6 +1063,14 @@ export class Port {
         return at < 0 || blocks.includes(at) || this.beside(at) ? null : 'Open a block next to it first'
       case 'cats':
         return levels.cats >= levels.homes && levels.cats < this.maxLevel('cats') ? 'Needs another home: every cat wants a doorstep' : null
+      case 'cars':
+        return levels.berth ? null : 'Needs a second berth'
+      case 'medicine':
+      case 'electronics':
+      case 'luxury': {
+        const before = GOODS[GOODS.findIndex(({ id }) => id === offer.id) - 1]
+        return levels[before.id] < GOODS_READY ? `Needs the ${before.name.toLowerCase()} at step ${GOODS_READY}` : null
+      }
       case 'gate':
         return 1 + levels.gate >= blocks.length ? 'Needs another yard block: each lane needs a block for its trucks' : null
       default:
@@ -1315,7 +1370,7 @@ export class Game {
   // What the company pays to found a port: more for a bigger harbour, and more the more ports it has.
   portPrice(port: Port): number {
     const count = this.owned.length
-    return Math.round(((FOUNDING[count - 1] ?? FOUNDING_STEP * count) * port.size) / 10_000) * 10_000
+    return Math.round(((FOUNDING[count - 1] ?? FOUNDING_STEP * count) * port.size) / 1000) * 1000
   }
 
   canExpand(port: Port): boolean {

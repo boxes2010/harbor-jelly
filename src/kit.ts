@@ -3,18 +3,24 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { C, FINISH, FORM } from './style'
 
-// The cut block the port sits on. The quay runs west from the town, long enough for four berths.
-export const BLOCK = { x0: -14.6, x1: 8, z0: -1.2, z1: 1.1 }
+// The cut block the port sits on. The quay runs west from the town, long enough for four berths, and past the
+// last of them to the goods yard. The terminal's own roads and buildings lie between TERMINAL_X0 and TERMINAL_X1.
+export const BLOCK = { x0: -17, x1: 8, z0: -1.2, z1: 1.1 }
 export const QUAY_Z = 0
 export const QUAY_TOP = 0.14
 export const SEABED = -0.25
+export const TERMINAL_X0 = -14.6
 export const TERMINAL_X1 = 3.9
 
 export const BOX = { l: 0.18, h: 0.08, w: 0.08 }
-export const LIVERIES = [
+export const LIVERIES: string[] = [
   C.signalRed, C.signalBlue, C.amber, C.green, C.cream,
   C.violet, C.orange, C.navy, C.teal, C.berry,
 ]
+// How many of those ordinary boxes come in. After them come the boxes of the better goods, one colour each, so
+// that a box is known for what it is wherever it stands.
+export const PLAIN = LIVERIES.length
+LIVERIES.push(C.steel, C.mint, C.signalYellow, C.rubber)
 
 export const BOX_GEO = new RoundedBoxGeometry(BOX.l, BOX.h, BOX.w, FORM.cornerSegments, 0.012)
 

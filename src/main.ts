@@ -4,10 +4,11 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { builtinAOContext, mrt, normalView, pass, screenUV } from 'three/tsl'
 import { Fx, WINDFALL } from './fx'
 import { buildHarbor, type Harbor } from './harbor'
+import { GOODS_X } from './models/goods'
 import { BLOCK, smooth } from './kit'
 import { Life } from './life'
 import { Events } from './sim/events'
-import { Game, HULL_PAINTS, TOWN, UPGRADES, type Port, type TownId, type Works } from './sim/game'
+import { GOODS, Game, HULL_PAINTS, TOWN, UPGRADES, type GoodsId, type Port, type TownId, type Works } from './sim/game'
 import { Terminal, type Target } from './sim/terminal'
 import { payout, windfall } from './sound'
 import { hourAt } from './sim/clock'
@@ -119,6 +120,8 @@ if (params.has('cranes')) {
   game.port.levels.crane = cranes.reduce((sum, n) => sum + n, 0) - 1
 }
 // ?town=<n> takes every place in the town that many steps, or as far as it goes.
+// ?goods=<n> does the same for the goods yard.
+if (params.has('goods')) for (const { id, max } of GOODS) game.port.levels[id] = Math.min(max, Number(params.get('goods')))
 if (params.has('town')) for (const { id, max } of TOWN) game.port.levels[id] = Math.min(max, Number(params.get('town')))
 if (params.has('wide')) game.wide = true
 if (params.has('x')) viewX = Number(params.get('x'))
@@ -133,8 +136,8 @@ interface World {
   water: Water
   harbor: Harbor
   terminal: Terminal
-  // The town as it was last drawn.
-  grown: Record<TownId, number>
+  // The town and the goods yard as they were last drawn.
+  grown: Record<TownId | GoodsId, number>
 }
 const worlds: World[] = []
 
@@ -260,7 +263,7 @@ function scenery(dt: number): void {
   here.water.update(dt)
   life.update(dt, sky.night)
   const { town } = here.harbor
-  const news = TOWN.find(({ id }) => here.grown[id] !== here.port.levels[id])
+  const news = [...TOWN, ...GOODS].find(({ id }) => here.grown[id] !== here.port.levels[id])
   if (news) {
     here.grown = { ...here.port.levels }
     const at = town.grow(here.port.levels, news.id)
@@ -492,13 +495,13 @@ renderer.setAnimationLoop((now) => {
     ui.point(target, pointer.x, pointer.y)
     canvas.style.cursor = target ? 'pointer' : closeUp() ? 'grab' : 'default'
   }
-  // The Town tab goes to the town. Every other tab shows the whole port.
+  // The Town tab goes to the town, and the Goods tab to the goods yard. Every other tab shows the whole port.
   const farGoal = !ui.visiting && (game.wide || ui.managing) ? 1 : 0
   if (ui.visiting) {
-    viewX += (BLOCK.x1 - viewX) * Math.min(1, elapsed * 6)
+    viewX += ((ui.visiting === 'town' ? BLOCK.x1 : GOODS_X) - viewX) * Math.min(1, elapsed * 6)
     aim()
   }
-  // The town is lifted less: with the chips out of the way there is room for its roofs.
+  // Both are lifted less: with the chips out of the way there is room for its roofs.
   const liftGoal = ui.visiting ? 0.42 : ui.managing ? 1 : 0
   if (far !== farGoal || lifted !== liftGoal) {
     const step = elapsed / 0.5

@@ -3,7 +3,7 @@ import {
   BLOCK, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X1,
   ball, bar, bulb, chip, cone, cyl, fuse, glow, hull, mat, pane, prism, rand, rbox, slab,
 } from '../kit'
-import { TOWN, type Look, type TownId } from '../sim/game'
+import { TOWN, type GoodsId, type Look, type TownId } from '../sim/game'
 import { C } from '../style'
 import {
   barge, bicycle, bigWheel, bundBlock, canalHouse, carpPole, cityHall, cubeHouses, customsHouse, decoBlock, derrick,
@@ -27,7 +27,7 @@ interface Spinner {
 // One thing in the town, in the order they come. Its place is what the player pays for it under; with none, it
 // was always there.
 interface Lot {
-  place: TownId | null
+  place: TownId | GoodsId | null
   still: THREE.Group
   // Parts that move, which cannot go into one model with the rest.
   loose: THREE.Object3D[]
@@ -35,7 +35,7 @@ interface Lot {
   spinners: Spinner[]
 }
 // Everything one step brings.
-interface Step extends Lot {
+export interface Step extends Lot {
   step: number
 }
 
@@ -53,8 +53,13 @@ export class Town {
 
   constructor(private steps: Map<string, Step>, readonly lamp: THREE.Object3D) {}
 
+  // Steps of something else that is put up the same way: the buildings of the goods yard.
+  add(steps: Step[]): void {
+    for (const one of steps) this.steps.set(`${one.place}${one.step}`, one)
+  }
+
   // What one step brings, as a model of its own: for a blueprint. Null when there is no such step.
-  part(place: TownId, step: number): THREE.Group | null {
+  part(place: TownId | GoodsId, step: number): THREE.Group | null {
     const one = this.steps.get(`${place}${step}`)
     if (!one) return null
     const group = new THREE.Group()
@@ -64,7 +69,7 @@ export class Town {
 
   // Brings the town in line with the steps taken. `news`, if given, is the one just bought, which rises into place.
   // Returns the middle of it, or null when it is several things standing well apart.
-  grow(levels: Record<TownId, number>, news: TownId | null = null): THREE.Vector3 | null {
+  grow(levels: Record<TownId | GoodsId, number>, news: TownId | GoodsId | null = null): THREE.Vector3 | null {
     const here = [...this.steps.values()].filter(({ place, step }) => !step || step <= levels[place!])
     const fresh = news ? this.steps.get(`${news}${levels[news]}`) : undefined
     const still = new THREE.Group()

@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu'
 import {
-  BLOCK, BOX, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X1,
+  BLOCK, BOX, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X0, TERMINAL_X1,
   ball, bar, bulb, chip, cone, cyl, fuse, pane, prism, rand, rbox, slab, torus,
 } from './kit'
 import { QUAY_CRANE, YARD_CRANE } from './models/cranes'
+import { goodsGround, goodsSteps } from './models/goods'
 import { brickWarehouse, marineTower, sakura, stoneLantern } from './models/landmarks'
 import { buildTown, type Floater, type Town } from './models/town'
 import { PORTS, type Look, type PortDef } from './sim/game'
@@ -83,16 +84,16 @@ function ground(g: THREE.Group): void {
 
   // Crane rails with a buffer at each end, and the yard road with its lane markings.
   for (const z of [QUAY_CRANE.waterside, QUAY_CRANE.landside]) {
-    g.add(slab(x0 + 0.2, TERMINAL_X1 - 0.2, QUAY_TOP, QUAY_TOP + 0.008, z - 0.012, z + 0.012, C.iron))
-    for (const x of [x0 + 0.2, TERMINAL_X1 - 0.2]) g.add(chip(0.03, 0.04, 0.05, C.signalYellow, x, QUAY_TOP + 0.02, z))
+    g.add(slab(TERMINAL_X0 + 0.2, TERMINAL_X1 - 0.2, QUAY_TOP, QUAY_TOP + 0.008, z - 0.012, z + 0.012, C.iron))
+    for (const x of [TERMINAL_X0 + 0.2, TERMINAL_X1 - 0.2]) g.add(chip(0.03, 0.04, 0.05, C.signalYellow, x, QUAY_TOP + 0.02, z))
   }
   // Traffic goes west along the yard road and back east under the quay cranes. A broken line parts each
   // through lane from the bays beside it, and a yellow box marks every crossing, which is kept clear.
   const lines: [number, number][] = [[(BAY_Z + LANE_WEST) / 2, GROUND_Y], [(LANE_EAST + APRON_Z) / 2, QUAY_TOP]]
   for (const [z, y] of lines) {
-    for (let x = x0 + 0.3; x < TERMINAL_X1 - 0.9; x += 0.32) g.add(paint(x, x + 0.14, z - 0.004, z + 0.004, C.white, y))
+    for (let x = TERMINAL_X0 + 0.3; x < TERMINAL_X1 - 0.9; x += 0.32) g.add(paint(x, x + 0.14, z - 0.004, z + 0.004, C.white, y))
   }
-  g.add(paint(x0 + 0.2, TERMINAL_X1, -0.488, -0.482, C.white), paint(x0 + 0.2, TERMINAL_X1 - 0.9, -0.681, -0.676, C.white))
+  g.add(paint(TERMINAL_X0 + 0.2, TERMINAL_X1, -0.488, -0.482, C.white), paint(TERMINAL_X0 + 0.2, TERMINAL_X1 - 0.9, -0.681, -0.676, C.white))
   for (const aisle of AISLES) {
     for (const [from, to, y] of [[-0.585, -0.49, GROUND_Y], [-0.425, -0.325, QUAY_TOP]]) {
       for (const dx of [-0.37, 0.37]) g.add(paint(aisle + dx - 0.004, aisle + dx + 0.004, from, to, C.signalYellow, y))
@@ -239,7 +240,7 @@ function terminal(g: THREE.Group, def: PortDef): void {
   }
 
   // Service yard at the west end: the workshop, fuel tanks and spare gear.
-  const west = BLOCK.x0
+  const west = TERMINAL_X0
   const shop = new THREE.Group()
   const vault = prism([[-0.27, 0], [-0.2, 0.07], [0, 0.1], [0.2, 0.07], [0.27, 0]], 0.36, C.slate, 0.008)
   vault.position.y = 0.16
@@ -351,10 +352,12 @@ export function buildHarbor(def: PortDef): Harbor {
   const still = new THREE.Group()
   ground(still)
   terminal(still, def)
+  still.add(goodsGround())
   seabed(group, still)
   group.add(fuse(still), ...BERTH_X.map((_, berth) => numeral(berth)))
 
   const town = buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def))
+  town.add(goodsSteps())
   group.add(town.group)
   const floaters: Floater[] = []
   const buoys: [THREE.Group, number][] = [

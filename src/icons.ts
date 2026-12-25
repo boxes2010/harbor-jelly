@@ -27,6 +27,10 @@ const gantry = rect(3.5, 7, 2.8, 21, 1, 'slate') + rect(25.7, 7, 2.8, 21, 1, 'sl
   + line('M16 10.4v3', 'ink', 1) + rect(11.5, 13.2, 9, 1.8, 0.8, 'signalYellow')
   + rect(11.5, 15.2, 9, 5, 1.2, 'teal') + rect(9, 23, 6.6, 5, 1.2, 'orange') + rect(16.4, 23, 6.6, 5, 1.2, 'signalBlue')
 
+// The box that some kind of goods comes in, at the corner of its picture.
+const crate = (tone: Tone) => rect(17, 21, 13, 8, 1.6, tone, 'stroke="var(--c-tile)" stroke-width="1.4"')
+  + [20.4, 23.5, 26.6].map((x) => line(`M${x} 23.2v3.6`, 'inkSoft', 0.8)).join('')
+
 // A gang: three hard hats and a spanner.
 const spanner = line('M20.5 11.5l6.5 6.5', 'steel', 3) + `<circle cx="19.2" cy="10.2" r="3.4" ${fill('steel')}/>`
   + `<circle cx="18" cy="9" r="1.7" ${fill('tile')}/>` + `<circle cx="27.6" cy="18.6" r="2" ${fill('steel')}/>`
@@ -82,6 +86,24 @@ export const ICONS: Record<UpgradeId, string> = {
     + `<path d="M8.6 11V3.6l5 3.4zM23.4 11V3.6l-5 3.4z" ${fill('orange')} stroke="var(--c-orange)" stroke-width="1.2" stroke-linejoin="round"/>`
     + `<ellipse cx="16" cy="11.6" rx="8" ry="6.6" ${fill('orange')}/><ellipse cx="16" cy="14.4" rx="3.6" ry="2.6" ${fill('cream')}/>`
     + dot(12.6, 10.8, 1.3, 'ink') + dot(19.4, 10.8, 1.3, 'ink') + dot(16, 13.2, 0.9, 'berry') + dot(12.6, 26, 2, 'cream') + dot(19.4, 26, 2, 'cream'),
+  ),
+  // The goods: what is inside, and the box it comes in.
+  cars: svg(
+    `<path d="M3 17.5q0-3 3-3.4l3-.4 3.4-4.4q1-1.3 2.8-1.3h5q1.7 0 2.7 1.4l3 4.3q3.1.4 3.1 3.6v2.2H3z" ${fill('signalRed')}/>`
+    + `<path d="M11.4 13.6l2.5-3.2q.5-.6 1.3-.6h1.3v3.8zM18.2 9.8h1.7q.8 0 1.3.7l2.1 3.1h-5.1z" ${fill('glass')}/>`
+    + dot(9, 19.6, 3, 'rubber') + dot(23, 19.6, 3, 'rubber') + dot(9, 19.6, 1.1, 'rope') + dot(23, 19.6, 1.1, 'rope') + crate('steel'),
+  ),
+  medicine: svg(
+    rect(9, 3, 11, 4.2, 1.4, 'buoyGreen') + rect(7.4, 6.6, 14.2, 18, 3, 'white', edge) + rect(7.8, 11, 13.4, 9.4, 0.6, 'mint')
+    + rect(13.2, 12, 2.6, 7.4, 0.6, 'buoyGreen') + rect(10.8, 14.4, 7.4, 2.6, 0.6, 'buoyGreen') + crate('mint'),
+  ),
+  electronics: svg(
+    [9, 14, 19].map((y) => rect(2.6, y - 1, 22, 2, 0.8, 'steel')).join('') + [8.6, 13.6, 18.6].map((x) => rect(x - 1, 3, 2, 22, 0.8, 'steel')).join('')
+    + rect(5, 5.4, 17.2, 17.2, 2.4, 'iron') + rect(9, 9.4, 9.2, 9.2, 1.4, 'signalYellow') + rect(11.4, 11.8, 4.4, 4.4, 0.8, 'iron') + crate('signalYellow'),
+  ),
+  luxury: svg(
+    `<path d="M8.6 5h13.8l5 6.4L15.5 25 3.6 11.4z" ${fill('paleBlue')}/>`
+    + `<path d="M3.6 11.4h23.8L15.5 25z" ${fill('teal')}/><path d="M10.6 11.4h9.8L15.5 25z" ${fill('paleBlue')}/><path d="M12 5h7l1.4 6.4h-9.8z" ${fill('white')}/>` + crate('rubber'),
   ),
   gang: svg(gang),
   berth: svg(

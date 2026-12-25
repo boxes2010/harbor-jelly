@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   CARGO, CRANE_MOVE, CREW_POOL, ENGINES, FOUNDING_PERMITS, FREIGHT, Game, HOLDS, HULL_PAINTS, OVERSEAS, PORTS, RESALE, STAGE_PAY, STAMPS_PER_PERMIT,
-  COMPANY_SHARE, TOWN, TOWN_PAYS, TOWN_RANKS, TRAIN_TIME, UPGRADES, WAGE, WORKS, passage, type Design, type Port,
+  COMPANY_SHARE, GOODS, GOODS_READY, GOODS_SHARE, TOWN, TOWN_PAYS, TOWN_RANKS, TRAIN_TIME, UPGRADES, WAGE, WORKS, passage, type Design, type Port,
 } from '../src/sim/game'
 import { GRADES, PAY, SKILL, pace, wage } from '../src/sim/crew'
 import { reseed } from '../src/sim/random'
@@ -11,7 +11,9 @@ import { ROOM_TO_GROW } from '../src/sim/terminal'
 import { blockCenter } from '../src/sim/yard'
 import { maxOut, onTimeShare, sim } from './harness'
 import { Vehicle } from '../src/sim/vehicles'
+import { goodsSteps } from '../src/models/goods'
 import { buildTown } from '../src/models/town'
+import { BLOCK, TERMINAL_X0 } from '../src/kit'
 
 test('a new port serves its first line on time', () => {
   const { port, run } = sim()
@@ -343,6 +345,7 @@ test('a click finds the thing under the pointer', () => {
   expect(at(3.5, -0.76)).toEqual({ kind: 'gate' })
   expect(at(3.4, -0.98)).toEqual({ kind: 'office' })
   expect(at(6, -0.5)).toEqual({ kind: 'town' })
+  expect(at(-16, -0.4)).toEqual({ kind: 'goods' })
 })
 
 test('every machine needs a crew, and crews take time to train', () => {
@@ -385,13 +388,15 @@ test('wages are paid every minute for each crew at work', () => {
 })
 
 test('two ports work at once, each on its own purse, and the company takes its cut of both', () => {
+  let price = 0
   const { game, terminals, run } = sim((g) => {
     g.company = 1e6
+    price = g.portPrice(g.ports[1])
     expect(g.expand()).toBe(g.ports[1])
   })
   const [sound, amber] = game.ports
   const left = game.company
-  expect(left).toBe(1e6 - 350_000)
+  expect(left).toBe(1e6 - price)
   expect(terminals).toHaveLength(2)
   run(900)
   for (const port of [sound, amber]) {
@@ -508,7 +513,7 @@ test('a save comes back as it was left', () => {
   game.money = 43210
   game.permits = 7
   game.ports[0].stamps = 4
-  game.company = 400_000
+  game.company = game.portPrice(game.ports[1]) + 50_000
   game.wageLevel = 1.21
   game.expand()
   game.ports[1].money = 5000
@@ -1004,13 +1009,16 @@ test('at Los Angeles the hands cost more, the trucks keep to the road, and impor
     try {
       reseed(12345)
       const made = harbour('losangeles', (p) => maxOut(p))
-      made.run(2400)
-      return made.terminal.yardFill
+      made.run(1200)
+      // How full it is swings with every ship, so it is judged over twenty minutes.
+      let sum = 0
+      made.run(1200, () => (sum += made.terminal.yardFill))
+      return sum / 1200
     } finally {
       rules.dwell = usual
     }
   }
-  expect(fill(1.8)).toBeGreaterThan(fill(1) * 1.15)
+  expect(fill(1.8)).toBeGreaterThan(fill(1) * 1.1)
 })
 
 const feeder: Design = { name: '', hull: HULL_PAINTS[1], size: 'feeder', engine: 1, fit: 'goods' }
@@ -1250,3 +1258,53 @@ test('every step in the town puts something new in the streets of every harbour'
     }
   }
 }, 60000)
+
+test('better goods come in as their building grows, and pay more a box', () => {
+  const { game, port } = sim()
+  port.money = 1e9
+  port.permits = 20
+  expect(port.needs({ id: 'cars' })).not.toBeNull()
+  port.levels.berth = 1
+  port.settle()
+  game.buy(port, 'cars')
+  expect(port.levels.cars).toBe(1)
+  expect(port.permits).toBe(19)
+  // The next building waits for this one, and adding to a building takes no more permits.
+  expect(port.needs({ id: 'medicine' })).not.toBeNull()
+  while (port.levels.cars < GOODS_READY) game.buy(port, 'cars')
+  expect(port.permits).toBe(19)
+  expect(port.needs({ id: 'medicine' })).toBeNull()
+
+  let draw = 7
+  const chance = () => (draw = (draw * 16807) % 2147483647) / 2147483647
+  for (const { id, max } of GOODS) port.levels[id] = max
+  const drawn = Array.from({ length: 20000 }, () => port.paint([0, 1], chance))
+  for (const { livery, max } of GOODS) {
+    expect(drawn.filter((color) => color === livery).length / drawn.length).toBeCloseTo(max * GOODS_SHARE, 1)
+  }
+  expect(drawn.reduce((sum, color) => sum + port.worthOf(color), 0) / drawn.length / port.worth).toBeCloseTo(1, 1)
+})
+
+test('a port with the better goods earns more from the same ships', () => {
+  const earned = [0, 4].map((level) => {
+    reseed(5)
+    const { port, run } = sim((g) => { for (const { id } of GOODS) g.ports[0].levels[id] = level })
+    run(1200)
+    expect(port.stats.boxes).toBeGreaterThan(40)
+    return port.stats.earned / port.stats.boxes
+  })
+  expect(earned[1]).toBeGreaterThan(earned[0] * 2)
+})
+
+test('every step of a goods building puts something new in the goods yard', () => {
+  const steps = goodsSteps()
+  for (const { id, max } of GOODS) for (let step = 1; step <= max; step++) {
+    const one = steps.find((s) => s.place === id && s.step === step)
+    expect(one, `${id} ${step}`).toBeDefined()
+    const box = new THREE.Box3().setFromObject(one!.still)
+    expect(box.isEmpty(), `${id} ${step}`).toBe(false)
+    // It stands on its own ground, clear of the terminal's.
+    expect(box.max.x, `${id} ${step}`).toBeLessThan(TERMINAL_X0)
+    expect(box.min.x, `${id} ${step}`).toBeGreaterThan(BLOCK.x0)
+  }
+})

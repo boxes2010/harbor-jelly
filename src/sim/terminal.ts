@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BLOCK, BOX, LIVERIES, QUAY_TOP, TERMINAL_X1, rbox } from '../kit'
+import { BLOCK, BOX, QUAY_TOP, TERMINAL_X0, TERMINAL_X1, rbox } from '../kit'
 import { DRIVE_TIERS, GANTRY_TIERS } from '../models/cranes'
 import { TRACTOR_TIERS, barrier, booth, docker, signalMast } from '../models/vehicles'
 import { C } from '../style'
@@ -8,7 +8,7 @@ import { BoxPool } from './boxes'
 import { Crane, type CraneTask } from './crane'
 import { pace, type Worker } from './crew'
 import { Dredger } from './dredger'
-import { CARGO, PACE, RETAINER_FLOOR, STAGE_PAY, TOWN, UPGRADES, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type TownId, type UpgradeId } from './game'
+import { CARGO, GOODS, PACE, RETAINER_FLOOR, STAGE_PAY, TOWN, UPGRADES, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type GoodsId, type TownId, type UpgradeId } from './game'
 import { Gantry, type Lift } from './gantry'
 import { blueprint, outline, pulse } from './ghost'
 import {
@@ -76,6 +76,7 @@ export type Target =
   | { kind: 'gate' }
   | { kind: 'office' }
   | { kind: 'town' }
+  | { kind: 'goods' }
 
 // Drawn, and inside nothing hidden.
 function shown(object: THREE.Object3D | null): boolean {
@@ -152,7 +153,7 @@ export class Terminal {
   onDeparture: (at: THREE.Vector3, bonus: number, onTime: boolean, permit: boolean, note: string) => void = () => {}
   onBuilt: (at: THREE.Vector3) => void = () => {}
   // The model of one step in the town, for its blueprint. The town is scenery, so the terminal has to ask for it.
-  townPart: (place: TownId, step: number) => THREE.Object3D | null = () => null
+  townPart: (place: TownId | GoodsId, step: number) => THREE.Object3D | null = () => null
   onPayday: (at: THREE.Vector3, amount: number) => void = () => {}
   // One of the player's own ships has put to sea, and what the voyage costs.
   onVoyage: (at: THREE.Vector3, cost: number) => void = () => {}
@@ -223,7 +224,7 @@ export class Terminal {
   private rims: THREE.Mesh[] = []
 
   constructor(private game: Game, readonly port: Port, private water: Water) {
-    this.ships = BERTH_X.map((x) => new Ship(x, water))
+    this.ships = BERTH_X.map((x) => new Ship(x, water, (liveries) => port.paint(liveries, random)))
     for (const ship of this.ships) this.group.add(ship.group)
     // Trucks drive on past the end of the block, so they are cut off where it is cut.
     this.roadside.clippingPlanes = [new THREE.Plane(new THREE.Vector3(-1, 0, 0), BLOCK.x1)]
@@ -254,7 +255,7 @@ export class Terminal {
       this.group.add(this.tidePole.group)
     }
     this.configure()
-    this.yard.seed(port.yardImports, port.yardExports)
+    this.yard.seed(port.yardImports, port.yardExports, this.anyBox)
     this.live = true
   }
 
@@ -642,6 +643,7 @@ export class Terminal {
 
     const at = new THREE.Vector3()
     if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x > TERMINAL_X1 + 0.5 && at.x <= BLOCK.x1) return { kind: 'town' }
+    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x >= BLOCK.x0 && at.x < TERMINAL_X0) return { kind: 'goods' }
     if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x >= BLOCK.x0 && at.x <= TERMINAL_X1) {
       if (at.z < YARD.rowZ0 + 0.05) {
         const block = this.blockAt(at.x)
@@ -780,7 +782,7 @@ export class Terminal {
     for (let berth = 0; berth < BERTH_X.length; berth++) {
       while (this.cranes.length < owned && standing(berth).length < this.port.cranes[berth]) {
         const crane = new Crane(this.craneSpot(berth), berth, CRANE_COLORS[this.cranes.length % CRANE_COLORS.length], this.pool)
-        crane.onMove = (task) => this.paid(task, crane)
+        crane.onMove = (task, color) => this.paid(task, crane, color)
         this.cranes.push(crane)
         this.group.add(crane.group)
         this.appear(crane.group)
@@ -915,7 +917,7 @@ export class Terminal {
         group.position.x = BERTH_X[site]
         this.ghosts.add(blueprint(group, false))
       } else if (offer && key) this.drawPreview(offer)
-      if (offer && key && (offer.id === 'carrier' || offer.id === 'gate' || TOWN.some((u) => u.id === offer.id)) && this.ghosts.children.length) {
+      if (offer && key && (offer.id === 'carrier' || offer.id === 'gate' || [...TOWN, ...GOODS].some((u) => u.id === offer.id)) && this.ghosts.children.length) {
         // Things standing well apart have nothing in the middle to point at.
         const box = new THREE.Box3().setFromObject(this.ghosts)
         if (box.max.x - box.min.x < 0.6) this.spot = box.getCenter(new THREE.Vector3())
@@ -1042,14 +1044,17 @@ export class Terminal {
         for (const gantry of this.gantries.values()) mark(gantry.group)
         break
       default: {
-        const part = this.townPart(id as TownId, this.port.levels[id] + 1)
+        const part = this.townPart(id as TownId | GoodsId, this.port.levels[id] + 1)
         if (part) ghost(part)
       }
     }
   }
 
-  private paid(task: CraneTask, crane: Crane): void {
-    const amount = task.ship.call!.fee * this.port.appeal
+  // What is in a box that comes in by road, or stood in the yard when the port opened.
+  private anyBox = (): number => this.port.paint(CARGO.goods.liveries, random)
+
+  private paid(task: CraneTask, crane: Crane, color: number): void {
+    const amount = task.ship.call!.fee * this.port.appeal * this.port.worthOf(color)
     const own = this.game.fleet.find((vessel) => vessel.id === task.ship.call!.own)
     if (own) own.earned += amount
     this.game.earn(amount, this.port)
@@ -1690,7 +1695,7 @@ export class Terminal {
       t.wait(() => 1.2),
     ]
     if (drop) {
-      t.mount(this.pool.get(Math.floor(random() * LIVERIES.length)))
+      t.mount(this.pool.get(this.anyBox()))
       this.exportsInbound++
       steps.push(
         t.trip(() => t.go(bay(drop.col))),

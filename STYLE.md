@@ -64,6 +64,9 @@ which bakes it into a few meshes; only parts that move on their own stay separat
 - **Keep the skyline low at the back.** The strip is short: anything taller than about 0.3 on the back row is
   hidden by the status chips. Tall landmarks go at the front (the lighthouse on the mole, the Oriental Pearl in
   the town hall's place). A tower on the terrace may lose its tip behind the chips, never the part it is known by.
+- Better goods come in boxes of a colour kept for them: cars `steel`, medicine `mint`, electronics `signalYellow`, luxury
+  goods `rubber`. Never use those for an ordinary box. Their buildings wear the same colours, the front pair kept low
+  so that the pair behind shows over it.
 - The town is a waterfront street round a market square, an upper row on a terrace, a jetty of small boats and a
   mole. Every look shares the layout; the palette, the roofs, the trees and the landmarks change.
 - **A famous harbour is told by its skyline** (`src/models/landmarks.ts`): two or three things nobody could take
@@ -129,7 +132,7 @@ The interface is part of the toy: enamel pieces and painted tokens, not app chro
   hat. On a price button they follow the cash; one the player lacks turns red. In the world a waiting crew is a
   docker in a hard hat outside the terminal office.
 - **Chain colours.** Berth `signalBlue`, Cranes `signalRed`, Yard `amber`, Gate `green`: on section spines, level
-  pips and the tag in the advice line. The town is no link of the chain and is `berry`.
+  pips and the tag in the advice line. The town is no link of the chain and is `berry`. The goods yard is `violet`.
 - **The advice lamp** says how things are, never which link: green for fine, amber for room to improve, red for
   trouble. The link is named by its coloured tag beside the lamp.
 - **Blueprint blue** (`blueprint` outline, `blueprintFill` body) means "not built yet": the outline of the card
@@ -150,6 +153,7 @@ The interface is part of the toy: enamel pieces and painted tokens, not app chro
   and holds only its own cards; a card that is waiting on something else says what, in red, with a "Not yet" button.
 - While the tray is open the camera pulls back to the whole block, so the tray never hides what is being built.
   The Town tab goes to the town instead, and puts away every chip but the cash, which would cover its roofs.
+  The Goods tab does the same at the goods yard.
 - Changing port is a sheet of paper sliding across the view; the diorama is swapped while it is covered.
 
 ## Prompt for generating new content in this style

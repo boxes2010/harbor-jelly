@@ -39,7 +39,8 @@ export class Crane {
   // Someone is at the controls. Without a driver it finishes the lift in hand and takes no more.
   manned = true
   waitingForCarrier = false
-  onMove: (task: CraneTask) => void = () => {}
+  // A box has changed hands. `color` says what is in it.
+  onMove: (task: CraneTask, color: number) => void = () => {}
   private steps: (() => boolean)[] = []
   private index = 0
   private dt = 0
@@ -166,9 +167,10 @@ export class Crane {
       () => this.carrierReady(task),
       () => {
         if (!this.hoist(VEHICLE_BOX_Y + GRIP)) return false
+        const color = this.held!.userData.color as number
         task.carrier!.receive(this.held!)
         this.held = null
-        this.onMove(task)
+        this.onMove(task, color)
         return true
       },
       this.pause(0.25),
@@ -193,10 +195,11 @@ export class Crane {
         const free = ship.freePos(col)
         this.tz = free.z
         if (!this.hoist(free.y + GRIP)) return false
-        ship.placeExport(col, this.held!.userData.color as number)
+        const color = this.held!.userData.color as number
+        ship.placeExport(col, color)
         this.pool.release(this.held!)
         this.held = null
-        this.onMove(task)
+        this.onMove(task, color)
         return true
       },
       this.pause(0.25),

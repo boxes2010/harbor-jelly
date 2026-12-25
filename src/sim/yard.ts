@@ -204,12 +204,13 @@ export class Yard {
     this.dirty = true
   }
 
-  seed(imports: number, exports: number): void {
+  // `paint` picks what is in each box.
+  seed(imports: number, exports: number, paint: () => number): void {
     const add = (kind: Kind, n: number) => {
       for (let k = 0; k < n; k++) {
         const ref = this.reserveSlot(kind, (col) => Math.abs(this.colX(col) + 1))
         if (!ref) return
-        this.deposit(ref, Math.floor(random() * LIVERIES.length), kind)
+        this.deposit(ref, paint(), kind)
       }
     }
     add('import', imports)

@@ -176,7 +176,8 @@ export class Ship {
   private pace = 0
   private tilt = { heave: 0, pitch: 0, roll: 0 }
 
-  constructor(readonly berthX: number, private water: Water) {
+  // `paint` picks what is in each box she brings, from the colours of her own cargo.
+  constructor(readonly berthX: number, private water: Water, private paint: (liveries: number[]) => number) {
     this.group.clippingPlanes = [
       new THREE.Plane(new THREE.Vector3(1, 0, 0), -BLOCK.x0),
       new THREE.Plane(new THREE.Vector3(-1, 0, 0), BLOCK.x1),
@@ -312,7 +313,7 @@ export class Ship {
     this.loadTarget = Math.min(call.load, room)
     // Her boxes come in the colours of what she carries.
     const { liveries } = CARGO[call.cargo]
-    this.tints = this.cols.map(() => Array.from({ length: tiers }, () => liveries[Math.floor(random() * liveries.length)]))
+    this.tints = this.cols.map(() => Array.from({ length: tiers }, () => this.paint(liveries)))
     this.draw()
 
     this.pose = { x: OFF_WEST, z: LANE_Z }

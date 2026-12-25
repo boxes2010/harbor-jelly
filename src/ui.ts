@@ -10,11 +10,12 @@ import {
   ZOOM_IN, ZOOM_OUT, hat, portIcon,
 } from './icons'
 import { GRADES, PAY, SKILL, TRADES, WAGE, pace, promotable, wage, type Post, type Trade, type Worker } from './sim/crew'
+import { LIVERIES } from './kit'
 import type { Events } from './sim/events'
 import {
-  CARGO, COMPANY_SHARE, CREW_POOL, ENGINES, FITS, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, SPEEDS, STAMPS_PER_PERMIT, STREAK, TOWN, TOWN_PAYS, TOWN_RANKS, TRAIN_TIME, UPGRADES,
+  CARGO, COMPANY_SHARE, CREW_POOL, ENGINES, FITS, GOODS, GOODS_SHARE, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, SPEEDS, STAMPS_PER_PERMIT, STREAK, TOWN, TOWN_PAYS, TOWN_RANKS, TRAIN_TIME, UPGRADES,
   WORKS, upgradeOf as upgrade,
-  type CargoId, type ChainStage, type Contract, type Design, type Industry, type Offer, type Port, type Price, type UpgradeId,
+  type CargoId, type ChainStage, type Contract, type Design, type GoodsId, type Industry, type Offer, type Port, type Price, type UpgradeId,
   type Vessel, type Works,
 } from './sim/game'
 import { BERTH_X, CLASSES, type ClassId } from './sim/layout'
@@ -22,13 +23,14 @@ import { ASKING, MAX_QUEUE, type Cause, type Target, type Terminal } from './sim
 import { chime, notify, purchase, signed } from './sound'
 import { C } from './style'
 
-type Tab = 'build' | 'town' | 'crew' | 'ships' | 'port'
-const TABS: [Tab, string][] = [['build', 'Build'], ['town', 'Town'], ['crew', 'Crew'], ['ships', 'Ships'], ['port', 'Port']]
+type Tab = 'build' | 'goods' | 'town' | 'crew' | 'ships' | 'port'
+const TABS: [Tab, string][] = [['build', 'Build'], ['goods', 'Goods'], ['town', 'Town'], ['crew', 'Crew'], ['ships', 'Ships'], ['port', 'Port']]
 const ASK_SLOTS = ASKING.most
 const ASK_STANDS = ASKING.stands
 
 // Each link of the chain has its own colour, used on its section, its level pips and the advice tag.
 const TOWN_COLOR = 'berry'
+const GOODS_COLOR = 'violet'
 const STAGES: { id: ChainStage; color: keyof typeof C; ink: keyof typeof C }[] = [
   { id: 'Berth', color: 'signalBlue', ink: 'white' },
   { id: 'Cranes', color: 'signalRed', ink: 'white' },
@@ -90,9 +92,11 @@ function offersFor(target: Target, port: Port): Offer[] {
     case 'gate': return [{ id: 'gate' }]
     case 'office': return []
     case 'town': return TOWN.map(({ id }) => ({ id }))
+    case 'goods': return GOODS.map(({ id }) => ({ id }))
   }
 }
 
+const boxPays = (port: Port) => `${+port.worth.toFixed(1)} times`
 const townPays = (port: Port) => Math.round((port.appeal - 1) * 100)
 // What a thing is called, and one line on how it stands.
 function naming(target: Target, port: Port): [string, string] {
@@ -112,6 +116,7 @@ function naming(target: Target, port: Port): [string, string] {
     case 'tractors': return ['Yard tractors', plural(1 + levels.carrier, 'tractor')]
     case 'gate': return ['Gate', plural(1 + levels.gate, 'lane')]
     case 'town': return [`${port.def.name} town`, `${TOWN_RANKS[port.townRank].name}. Ships pay ${townPays(port)}% more`]
+    case 'goods': return ['Goods yard', port.worth > 1 ? `Boxes pay ${boxPays(port)} the ordinary fee` : 'Nothing built yet']
     case 'office': return ['Terminal office', plural(port.crews, 'crew') + ' waiting']
   }
 }
@@ -250,9 +255,9 @@ export class UI {
     setInterval(() => this.refresh(), 250)
   }
 
-  // The town is on show, and the camera should go there.
-  get visiting(): boolean {
-    return this.tab === 'town'
+  // Which end of the port is on show, for the camera to go there: the town or the goods yard.
+  get visiting(): 'town' | 'goods' | null {
+    return this.tab === 'town' || this.tab === 'goods' ? this.tab : null
   }
 
   get managing(): boolean {
@@ -291,10 +296,10 @@ export class UI {
 
   // The player clicked this thing: show what can be done with it, and nothing else. Null closes that.
   pick(target: Target | null, x: number): void {
-    // The town has more on offer than a small tray holds, so it opens its own tab.
-    if (target?.kind === 'town') {
+    // The town and the goods yard have more on offer than a small tray holds, so each opens its own tab.
+    if (target?.kind === 'town' || target?.kind === 'goods') {
       this.pick(null, 0)
-      return this.open('town')
+      return this.open(target.kind)
     }
     // The office has nothing to build: it is where the port's figures are kept.
     if (target?.kind === 'office') {
@@ -603,6 +608,7 @@ export class UI {
       </div>
       <div id="tray">
         <section data-tab="build">${this.buildHtml()}</section>
+        <section data-tab="goods">${this.goodsHtml()}</section>
         <section data-tab="town">${this.townHtml()}</section>
         <section data-tab="crew">${this.crewHtml()}</section>
         <section data-tab="ships">${this.shipsHtml()}</section>
@@ -613,7 +619,7 @@ export class UI {
   // One thing on offer. In the build tab the port picks the place; on a clicked thing the place is that thing.
   private cardHtml(offer: Offer): string {
     const u = upgrade(offer.id)
-    const color = STAGES.find((s) => s.id === u.stage)?.color ?? TOWN_COLOR
+    const color = STAGES.find((s) => s.id === u.stage)?.color ?? (u.stage === 'Goods' ? GOODS_COLOR : TOWN_COLOR)
     const place = offer.at === undefined ? '' : ` data-at="${offer.at}"`
     return `
       <article class="card" data-up="${u.id}"${place} style="--stage: var(--c-${color})">
@@ -653,6 +659,19 @@ export class UI {
     return `
       <div class="group" style="--stage: var(--c-${TOWN_COLOR}); flex: 1 0 auto">
         <span class="spine">Town</span>${TOWN.map(({ id }) => this.cardHtml({ id })).join('')}
+      </div>`
+  }
+
+  // The buildings of the goods yard, from the plainest goods to the finest.
+  private goodsHtml(): string {
+    return `
+      <div class="group" style="--stage: var(--c-${GOODS_COLOR}); flex: 0 0 auto">
+        <span class="spine">Goods</span>${GOODS.map(({ id }) => this.cardHtml({ id })).join('')}
+      </div>
+      <div class="group" style="--stage: var(--c-slate); flex: 0 0 auto">
+        <span class="spine">Boxes</span>
+        <div class="tiles mix">${[{ id: '', kind: 'Ordinary', pays: 1, livery: 0 }, ...GOODS].map(({ id, kind, pays, livery }) =>
+          `<div class="stat" data-mix="${id}"><i style="background: ${LIVERIES[livery]}"></i><b></b><span>${kind}${pays > 1 ? ` ×${pays}` : ''}</span></div>`).join('')}</div>
       </div>`
   }
 
@@ -797,7 +816,7 @@ export class UI {
       : blocker ? `<strong>${blocker}</strong>`
         : `<${then > 1 ? 'strong' : 'em'}>Berths ${Math.round(now * 100)}% → ${Math.round(then * 100)}% busy</${then > 1 ? 'strong' : 'em'}>`
     return `<b>${c.line}</b><span>${c.route}: ${cargo.name.toLowerCase()}. A ${CLASSES[c.ship].name} ship about every ${minutes(port.every(c))}, ${c.unload} boxes off and `
-      + `${c.load} on. ${dollars(c.fee)} a box, plus ${dollars(c.bonus)} if she leaves within ${minutes(c.window)}.`
+      + `${c.load} on. ${dollars(c.fee)} a box${port.worth > 1 ? `, ${boxPays(port)} that with the better goods` : ''}, plus ${dollars(c.bonus)} if she leaves within ${minutes(c.window)}.`
       + `${c.cargo ? ` ${cargo.note}` : ''}</span>${stands}`
   }
 
@@ -1271,7 +1290,7 @@ export class UI {
     this.tab = tab
     el('#dock').classList.toggle('open', tab !== null)
     document.body.classList.toggle('managing', tab !== null)
-    document.body.classList.toggle('visiting', tab === 'town')
+    document.body.classList.toggle('visiting', this.visiting !== null)
     for (const button of all('.tab')) button.classList.toggle('on', button.dataset.arg === tab)
     if (tab) for (const section of all('#tray section')) section.classList.toggle('on', section.dataset.tab === tab)
     this.pinned = null
@@ -1316,7 +1335,17 @@ export class UI {
   refresh(): void {
     this.hud()
     if (this.tab === 'build') this.updateBuild()
-    if (this.tab === 'town') for (const card of all('section[data-tab=town] .card')) this.updateCard(card)
+    if (this.visiting) for (const card of all(`section[data-tab=${this.visiting}] .card`)) this.updateCard(card)
+    if (this.tab === 'goods') {
+      const { port } = this
+      // What share of the boxes is of each kind: whatever is not one of the better goods is ordinary.
+      const share = (id: string) => Math.round((id ? port.levels[id as GoodsId] * GOODS_SHARE : 1 - GOODS.reduce((sum, u) => sum + port.levels[u.id] * GOODS_SHARE, 0)) * 1000) / 10
+      for (const tile of all('[data-mix]')) {
+        const percent = share(tile.dataset.mix!)
+        this.put(el('b', tile), `${percent}%`)
+        tile.classList.toggle('none', percent === 0)
+      }
+    }
     if (this.tab === 'crew') this.updateCrew()
     if (this.tab === 'ships') this.updateShips()
     if (this.tab === 'port') this.updatePort()
@@ -1414,6 +1443,7 @@ export class UI {
     el('#crews .ring').style.cssText = `--v: ${full ? 100 : port.training * 100}%; --tone: var(--c-${full ? 'green' : 'amber'})`
 
     el('.tab[data-arg=build]').classList.toggle('ping', UPGRADES.some((u) => game.canBuy(port, u.id)))
+    el('.tab[data-arg=goods]').classList.toggle('ping', GOODS.some((u) => game.canBuy(port, u.id)))
     el('.tab[data-arg=town]').classList.toggle('ping', TOWN.some((u) => game.canBuy(port, u.id)))
     el('.tab[data-arg=ships]').classList.toggle('ping',
       port.def.contracts.some((c) => port.canSign(c.id)) || terminal.requests.length > 0)
@@ -1557,12 +1587,14 @@ export class UI {
     let html: string
     if (this.tip) {
       html = this.tip
-    } else if ((this.tab === 'build' || this.tab === 'town') && this.focus) {
+    } else if ((this.tab === 'build' || this.visiting) && this.focus) {
       html = this.describe(this.focus)
     } else if (this.tab === 'town') {
       const next = TOWN_RANKS[port.townRank + 1]
       html = `<b>${TOWN_RANKS[port.townRank].name}</b><span>Every step in the town makes ships pay ${TOWN_PAYS * 100}% more: ${townPays(port)}% so far.</span>`
         + (next ? `<em>${plural(next.from - port.townSteps, 'more step')} to ${next.name}, and a permit</em>` : '')
+    } else if (this.tab === 'goods') {
+      html = `<b>Goods yard</b><span>Better goods pay more a box. ${port.worth > 1 ? `Boxes here pay ${boxPays(port)} the ordinary fee.` : 'All the boxes here are ordinary ones so far.'}</span>`
     } else if (contract) {
       html = this.lineSays(contract)
     } else {

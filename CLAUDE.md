@@ -9,7 +9,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `npm run shot` builds and saves a screenshot to `shot.png` after 7 seconds, using a throwaway save.
 - Dev switches go in the URL query, or in `HARBOR_QUERY` for Electron (for example `HARBOR_QUERY="fresh=1&ff=600" npm run shot`):
   `fresh` ignores and never writes the save, `ff=<seconds>` fast-forwards and logs a `STATS` line, `speed=<n>` (as the Port tab's Speed),
-  `money=<n>` (the port on screen), `company=<n>`, `start` (the choice of a first harbour), `levels=max`, `events` (an event every 40 s), `panel=build|town|crew|ships|port`,
+  `money=<n>` (the port on screen), `company=<n>`, `start` (the choice of a first harbour), `levels=max`, `events` (an event every 40 s), `panel=build|goods|town|crew|ships|port`,
   `hover=<upgrade id>` (pins a build card and its blueprint), `press=<css selector>` (clicks it after 5 s;
   several selectors parted by `;` are clicked in turn, half a second apart),
   `demo` (replays the money effects on a loop), `ports=2` (own every port), `port=1` or `port=shanghai` (own
@@ -23,7 +23,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   lines' ships for those berths, `first=1` gives a berth first call on tractors and `cranes=3,2,1` sets the
   cranes at each berth. `yards=shipyard,repair,navy` opens the next stretches of quay as those yards (not with
   `levels=max`, which opens them all as container berths) and `gangs=3` gives each that many gangs.
-  `town=<n>` takes every place in the town that many steps.
+  `town=<n>` takes every place in the town that many steps, and `goods=<n>` every building in the goods yard.
   `fleet=2` gives the port on screen that many ships of its own, due in from sea one after another.
 - `HARBOR_SHOT_AT=<ms>` moves the screenshot time, `HARBOR_WIDTH=<px>` narrows the window, `HARBOR_HEIGHT=<px>`
   makes it taller.
@@ -58,6 +58,16 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   The whole town costs about $12 million at the smallest ports, estimated at five days of playing eight hours a
   day after the quay is built; that is an estimate, not a simulated run. Later steps are bought for their looks:
   they take weeks to pay for themselves.
+- A full quay lifts only so many boxes, so past that point a port grows by what is in them. The goods yard west of the
+  terminal has four buildings (`GOODS` in `game.ts`), bought in eight steps each. A step makes `GOODS_SHARE` more of
+  the boxes on every ship one of the better goods, which pay 4, 8, 16 and 32 times the ordinary fee (bonuses stay as
+  they are). `Port.paint` draws what is in each box, and a box's colour is its contents (`LIVERIES` past `PLAIN`)
+  from the ship to the truck, so `Terminal.paid` pays what is really on the hook. Each building waits for the one
+  before to reach `GOODS_READY`, and breaking its ground takes permits. Like the town it is kept apart from
+  `UPGRADES`, so the advice never recommends it. Measured at Jelly Sound with four berths and eight lines, before the
+  town's share: $3,500 a minute with no goods, then $4,400, $6,300, $10,300 and $18,500 as each building is finished.
+  The whole yard costs about $37 million at the smallest ports, worked out (not simulated) at some 52 hours of a full
+  port's takings.
 - A new port's price (`Game.portPrice`) goes up with the number of ports the company has. The first few are cheap;
   after that it keeps step with the ports paying for it, so the wait for the next one never shrinks to nothing.
 - A new player picks a harbour marked `start` in `PORTS` (`Game.begin`). Famous harbours are never marked.
@@ -117,7 +127,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   repeats the ordinary small step of the simulation, never a longer one, and leaves out coins, wakes, chimes and
   notifications (`Terminal.hasty` also looks the roster over only four times a second); the chip shows the speed really reached. It plays on the real save unless `fresh=1` is given.
 - Environmental limits (an emissions cap) are planned but not built.
-- Building is done on the thing itself. Clicking the town opens the Town tab. Clicking something in the port (`Terminal.pick` finds it, `offersFor` in
+- Building is done on the thing itself. Clicking the town opens the Town tab, and the goods yard the Goods tab. Clicking something in the port (`Terminal.pick` finds it, `offersFor` in
   `ui.ts` says what belongs to it) opens a small tray with only that thing's options. The Build tab is the
   overview and lets the port choose the place.
 - Places are real: a quay crane belongs to the berth it was bought for (`Port.cranes`), and yard blocks are
@@ -140,7 +150,8 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 ## Layout
 
 - `src/sim/` is the game: `terminal.ts` runs one port, `game.ts` holds the company's money and a `Port` for each terminal (cash, permits, levels, contracts, reliability, record) plus the save, `events.ts` the rare decisions, plus `ship.ts` (three size classes from `layout.ts`), `crane.ts` (quay cranes), `gantry.ts` (yard cranes, one lift at a time per block), `vehicles.ts`, `yard.ts`.
-- A port is one long block (`BLOCK` in `src/kit.ts`) with four berths (`BERTH_X`) and twelve yard blocks, more than
+- A port is one long block (`BLOCK` in `src/kit.ts`), the terminal between `TERMINAL_X0` and `TERMINAL_X1` with the goods
+  yard west of it and the town east, with four berths (`BERTH_X`) and twelve yard blocks, more than
   the strip shows at once. There are two views: close up, dragged along the quay, and the whole port. The build
   tray always shows the whole port. Sizes and counts come from those constants; do not hard-code positions.
 - Every owned port is simulated all the time; `src/main.ts` keeps one `World` per port and shows one of them.
@@ -173,7 +184,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   each design of each class), `cranes.ts` (quay crane generations, yard crane tiers, trolley and spreader),
   `vehicles.ts` (tractors, trucks, gate booth, docker, tug), `vessels.ts` (the craft that come to the other
   yards, and what stands on each of those yards), `town.ts` (the town for each look, made once as `lot`s that
-  `Town.grow` joins up as far as the port's levels go), `landmarks.ts` (what the
+  `Town.grow` joins up as far as the port's levels go), `goods.ts` (the goods yard, put up by the same `Town`), `landmarks.ts` (what the
   famous harbours are known by), `signals.ts` (the storm mast and the tide pole), `smoke.ts`.
   Each builder makes its model once, runs it through `fuse()` in `src/kit.ts` and hands out clones, so detail
   costs a few draw calls. Anything that moves on its own (boom, trolley, radar, windmill sails) is a separate part.
