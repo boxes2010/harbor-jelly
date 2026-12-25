@@ -215,40 +215,40 @@ export const UPGRADES: Upgrade[] = [
     id: 'berth', stage: 'Berth', name: 'Container berth', max: BERTH_X.length - 1, cost: (n) => 6000 * 3.2 ** n,
     permits: (n) => 2 + 2 * n, crew: true,
     effect: () => 'One more ship at once',
-    desc: 'The next stretch of quay as a container berth, built with its first crane, so one more ship can be worked at once.',
+    desc: 'Works one more ship at once. Comes with its first crane.',
     delta: (n) => `Berths ${n + 1} → ${n + 2}`,
   },
   {
     id: 'dredge', stage: 'Berth', name: 'Dredging', max: 2, cost: (n) => 2500 * 3.6 ** n,
     permits: (n) => 1 + 2 * n,
     effect: () => 'Bigger ships call',
-    desc: 'Deeper water lets bigger ships call, and the bigger contracts need them. The channel is shut while the dredger works.',
+    desc: 'Bigger ships can call. The channel is shut meanwhile.',
     delta: (n) => (SIZES[n + 1] ? `Largest ship ${SIZES[n]} → ${SIZES[n + 1]}` : 'The biggest ships no longer wait for high water'),
   },
   {
     id: 'tug', stage: 'Berth', name: 'Tugs', max: 3, cost: (n) => 600 * 2 ** n,
     effect: () => 'Quicker berthing',
-    desc: 'Ships berth and leave faster, so the channel clears sooner.',
+    desc: 'Ships berth and leave faster.',
     delta: faster('Manoeuvring speed', 25),
   },
   {
     id: 'gang', stage: 'Berth', name: 'Yard gang', max: (GANGS_PER_YARD - 1) * (BERTH_X.length - 1), cost: (n) => 700 * 1.5 ** n,
     crew: true,
     effect: () => 'One more gang',
-    desc: 'Another gang at a shipyard, repair dock, naval base or ferry terminal. Its work goes as fast as its gangs. Up to four to a yard.',
+    desc: 'A dock works as fast as its gangs. Up to four each.',
     delta: () => 'One more gang at the yard',
   },
   {
     id: 'crane', stage: 'Cranes', name: 'Quay crane', max: CRANES_PER_BERTH * BERTH_X.length - 1, cost: (n) => 800 * 1.5 ** n,
     crew: true,
     effect: () => 'One more crane',
-    desc: 'Another crane at a berth, to work its ships faster. Up to three to a berth.',
+    desc: 'Works a berth\'s ships faster. Up to three each.',
     delta: (n) => `Quay cranes ${n + 1} → ${n + 2}`,
   },
   {
     id: 'craneSpeed', stage: 'Cranes', name: 'Crane drives', max: 5, cost: (n) => 400 * 1.8 ** n,
     effect: () => 'Cranes 15% faster',
-    desc: 'Faster hoist and trolley on every quay crane.',
+    desc: 'Every quay crane lifts faster.',
     delta: faster('Crane speed', 15),
   },
   {
@@ -275,20 +275,20 @@ export const UPGRADES: Upgrade[] = [
   {
     id: 'stackHeight', stage: 'Yard', name: 'Stack height', max: 2, cost: (n) => 900 * 2.2 ** n,
     effect: () => 'One box higher',
-    desc: 'One more tier. More room, but buried boxes take longer to dig out.',
+    desc: 'More room, but buried boxes take longer to dig out.',
     delta: (n) => `Stacks ${n + 2} → ${n + 3} boxes high`,
   },
   {
     id: 'yardCrane', stage: 'Yard', name: 'Yard crane drives', max: 4, cost: (n) => 450 * 1.8 ** n,
     effect: () => 'Lifts 20% faster',
-    desc: 'Faster lifts between vehicles and stacks.',
+    desc: 'Every yard crane lifts faster.',
     delta: faster('Yard crane speed', 20),
   },
   {
     id: 'gate', stage: 'Gate', name: 'Gate lane', max: 5, cost: (n) => 450 * 1.9 ** n,
     crew: true,
     effect: () => 'More trucks',
-    desc: 'Another lane and booth, so more trucks take imports away and bring exports in.',
+    desc: 'More trucks take imports away and bring exports in.',
     delta: (n) => `Gate lanes ${n + 1} → ${n + 2}`,
   },
 ]
@@ -300,10 +300,10 @@ const appeal = () => `Ships pay ${TOWN_PAYS * 100}% more`
 export const TOWN: (Upgrade & { id: TownId })[] = ([
   ['homes', 'Homes', 8, 300, 3.2, 'Houses along the waterfront, then up on the terrace.'],
   ['gardens', 'Gardens', 6, 200, 5, 'Trees, hedges and flower beds.'],
-  ['lamps', 'Street lamps', 5, 400, 6, 'Lamps along both sides of the street, lit from dusk.'],
+  ['lamps', 'Street lamps', 5, 400, 6, 'Lamps along the street, lit from dusk.'],
   ['market', 'Market square', 5, 1000, 5.5, 'Stalls, a fountain and bunting on the square.'],
   ['cafes', 'Cafés', 5, 800, 5.5, 'Tables under parasols, and people to sit at them.'],
-  ['promenade', 'Promenade', 5, 600, 6, 'Benches by the water, and people out for a walk.'],
+  ['promenade', 'Promenade', 5, 600, 6, 'Benches and people by the water.'],
   ['jetty', 'Town boats', 5, 1500, 5, 'Boats of the town\'s own, moored at the jetty.'],
   ['landmarks', 'Landmarks', 6, 3000, 3.6, 'The buildings a harbour is known by. Each has its own.'],
   ['cats', 'Harbour cats', 8, 500, 3.2, 'Another stray given a home. Each picks a spot and stays there.'],
@@ -327,13 +327,13 @@ export const GOODS_STEPS = 8
 // How far the building before has to be along before the next can be started.
 export const GOODS_READY = 4
 export const GOODS: (Upgrade & { id: GoodsId; kind: string; pays: number; livery: number })[] = ([
-  ['cars', 'Car hall', 'Cars', 4, 8000, 'Cars, shipped in grey boxes and made ready for the road.'],
-  ['medicine', 'Cold store', 'Medicine', 8, 50_000, 'Medicine, shipped in green boxes and kept cold to the degree.'],
-  ['electronics', 'Tech hall', 'Electronics', 16, 250_000, 'Electronics, shipped in yellow boxes and tested before they leave.'],
-  ['luxury', 'Treasure house', 'Luxury goods', 32, 1_000_000, 'Watches, silk and paintings, shipped in black boxes under guard.'],
+  ['cars', 'Car hall', 'Cars', 4, 8000, 'A grey box of cars'],
+  ['medicine', 'Cold store', 'Medicine', 8, 50_000, 'A green box of medicine'],
+  ['electronics', 'Tech hall', 'Electronics', 16, 250_000, 'A yellow box of electronics'],
+  ['luxury', 'Treasure house', 'Luxury goods', 32, 1_000_000, 'A black box of luxury goods'],
 ] as const).map(([id, name, kind, pays, first, desc], i) => ({
   id, name, kind, pays, livery: PLAIN + i, max: GOODS_STEPS, stage: 'Goods', cost: (n: number) => first * 1.35 ** n,
-  desc: `${desc} Each pays ${pays} times an ordinary box.`,
+  desc: `${desc} pays ${pays} times an ordinary box.`,
   // Breaking the ground takes the council's leave. What is added to a building after that does not.
   permits: (n: number) => (n === 0 ? i + 1 : 0),
   effect: () => `${kind} in more boxes`,

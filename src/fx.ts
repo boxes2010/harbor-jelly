@@ -8,7 +8,8 @@ const HUGE = 5000
 const COUNT_UP = 650
 
 // Money feedback drawn over the world: coins that fly between the port and the cash counter,
-// amounts that float up where they were earned, and a ring where something was built.
+// amounts that float up where they were earned, and a ring where something was built. All of it passes
+// behind the panel but for coins spent, which go to the button that was pressed (`front`).
 export class Fx {
   // Dollars still in the air. The counter shows the balance without them until they land.
   inFlight = 0
@@ -19,7 +20,7 @@ export class Fx {
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   private locator = document.createElement('i')
 
-  constructor(private camera: THREE.Camera, private layer: HTMLElement, private purse: () => HTMLElement) {
+  constructor(private camera: THREE.Camera, private layer: HTMLElement, private front: HTMLElement, private purse: () => HTMLElement) {
     this.locator.className = 'locator'
     this.locator.hidden = true
     layer.append(this.locator)
@@ -35,7 +36,7 @@ export class Fx {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
   }
 
-  private label(x: number, y: number, kind: string, html: string): HTMLElement {
+  private label(x: number, y: number, kind: string, html: string, layer = this.layer): HTMLElement {
     const el = document.createElement('span')
     el.className = `pop ${kind}`
     el.innerHTML = html
@@ -43,7 +44,7 @@ export class Fx {
     el.style.left = `${Math.min(window.innerWidth - 90, Math.max(90, x))}px`
     el.style.top = `${y}px`
     el.addEventListener('animationend', () => el.remove())
-    this.layer.append(el)
+    layer.append(el)
     return el
   }
 
@@ -61,12 +62,12 @@ export class Fx {
   // One coin, or a permit seal, along a curve that rises first, then sweeps to its target.
   private fly(
     from: { x: number; y: number }, to: { x: number; y: number }, lift: number, delay: number, landed: () => void,
-    seal = false, fat = false,
+    seal = false, fat = false, layer = this.layer,
   ): void {
     const coin = document.createElement('i')
     coin.className = seal ? 'seal flying' : fat ? 'coin flying fat' : 'coin flying'
     if (seal) coin.innerHTML = SEAL
-    this.layer.append(coin)
+    layer.append(coin)
     const x0 = from.x + (Math.random() - 0.5) * (fat ? 70 : 16)
     const y0 = from.y + (Math.random() - 0.5) * (fat ? 26 : 10)
     const cx = x0 + (to.x - x0) * (0.2 + Math.random() * 0.15)
@@ -146,11 +147,11 @@ export class Fx {
   // Money spent: coins leave the counter for the button that was pressed.
   spend(button: DOMRect, amount: number): void {
     const from = this.purseSpot()
-    this.label(from.x, from.y + 26, 'spend', `−${dollars(amount)}`)
+    this.label(from.x, from.y + 26, 'spend', `−${dollars(amount)}`, this.front)
     if (this.calm) return
     const to = { x: button.left + button.width / 2, y: button.top + button.height / 2 }
     const coins = Math.round(Math.min(12, 4 + amount / 500))
-    for (let i = 0; i < coins; i++) this.fly(from, to, -30, i * 40, () => {})
+    for (let i = 0; i < coins; i++) this.fly(from, to, -30, i * 40, () => {}, false, false, this.front)
   }
 
   // A turning ring around a blueprint too small to spot on its own. Null takes it away.

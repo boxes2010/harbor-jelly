@@ -4,8 +4,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { builtinAOContext, mrt, normalView, pass, screenUV } from 'three/tsl'
 import { Fx, WINDFALL } from './fx'
 import { buildHarbor, type Harbor } from './harbor'
-import { GOODS_X } from './models/goods'
-import { BLOCK, smooth } from './kit'
+import { BLOCK } from './kit'
 import { Life } from './life'
 import { Events } from './sim/events'
 import { GOODS, Game, HULL_PAINTS, TOWN, UPGRADES, type GoodsId, type Port, type TownId, type Works } from './sim/game'
@@ -14,7 +13,7 @@ import { payout, windfall } from './sound'
 import { hourAt } from './sim/clock'
 import { Sky, WEATHERS, forecast, type WeatherName } from './sky'
 import { LIGHT } from './style'
-import { UI } from './ui'
+import { PANEL, UI, type Look } from './ui'
 import { Water } from './water'
 
 const FRAME = 1 / 30
@@ -22,9 +21,9 @@ const FRAME = 1 / 30
 const STEP = 0.05
 const BUDGET = 36
 const SAVE_GAP = 2000
-// Two views: close up, which is dragged along the quay, and the whole port. While the build tray is open
-// the camera shows the whole port and lifts it clear of the tray.
-const VIEW = { width: 13, margin: 0.4, lift: 0.17, height: 1.95, fov: 12, pitch: 0.42, y: 0.16, z: -0.08 }
+// Two views: close up, which is dragged along the quay, and the whole port. While the panel is open the camera
+// goes to whatever the open folder is about.
+const VIEW = { width: 13, margin: 0.4, height: 1.95, fov: 12, pitch: 0.42, y: 0.16, z: -0.08 }
 const WEST = BLOCK.x0 - VIEW.margin
 const FULL_WIDTH = BLOCK.x1 - BLOCK.x0 + VIEW.margin * 2
 const WIPE_HALF = 300
@@ -47,25 +46,45 @@ scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnviron
 scene.environmentIntensity = LIGHT.environmentIntensity
 
 const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 1, 400)
-// Where the close view looks, and how far the camera has eased towards the whole port and the lifted framing.
+// Where the close view looks, and how far the player has dragged away from where an open folder looks.
 let viewX = 0
-let far = 0
-let lifted = 0
-// What the close view really shows: a very wide window sees more than the nominal width.
-const closeWidth = () => Math.max(VIEW.width, VIEW.height * camera.aspect)
+let pan = 0
+let looking = ''
+// Where the camera is now: the middle of the picture, the height it takes in, and how far it is moved up or down.
+const cam = { x: 0, tall: VIEW.height, shift: 0 }
+// What the close view really shows: a very wide window sees more than the nominal width, and a narrow one less, or
+// everything in it would be tiny.
+const closeWidth = () => Math.max(VIEW.height * camera.aspect, Math.min(VIEW.width, (2.7 / zoom) * camera.aspect))
+const clamp = (x: number, from: number, to: number) => Math.min(Math.max(from, to), Math.max(from, x))
+// Where the camera belongs: at the open folder's subject, in the part of the strip that the panel leaves clear, or
+// else at the close view or the whole port.
+function goal(look: Look | null): { x: number; tall: number; shift: number } {
+  const { aspect } = camera
+  if (look) {
+    if (look.key !== looking) pan = 0
+    looking = look.key
+    const wide = look.tall * aspect
+    const covered = (PANEL / window.innerWidth) * wide
+    const from = WEST + wide / 2 - covered
+    const to = Math.max(from, WEST + FULL_WIDTH - wide / 2)
+    const at = look.x - covered / 2
+    pan = clamp(pan, from - clamp(at, from, to), to - clamp(at, from, to))
+    return { x: clamp(at, from, to) + pan, tall: look.tall, shift: look.shift }
+  }
+  looking = ''
+  const half = closeWidth() / 2
+  viewX = half * 2 >= FULL_WIDTH ? WEST + FULL_WIDTH / 2 : clamp(viewX, WEST + half, WEST + FULL_WIDTH - half)
+  return game.wide ? { x: WEST + FULL_WIDTH / 2, tall: Math.max(FULL_WIDTH / aspect, VIEW.height), shift: 0 }
+    : { x: viewX, tall: closeWidth() / aspect, shift: 0 }
+}
 function aim(): void {
   const w = window.innerWidth
   const h = window.innerHeight
   camera.aspect = w / h
-  const half = closeWidth() / 2
-  viewX = half * 2 >= FULL_WIDTH ? WEST + FULL_WIDTH / 2 : Math.min(WEST + FULL_WIDTH - half, Math.max(WEST + half, viewX))
-  const ease = smooth(far)
-  const width = VIEW.width + (FULL_WIDTH - VIEW.width) * ease
-  const x = viewX + (WEST + FULL_WIDTH / 2 - viewX) * ease
-  const distance = Math.max(width / camera.aspect, VIEW.height) / (2 * Math.tan(THREE.MathUtils.degToRad(VIEW.fov / 2)))
-  camera.position.set(x, VIEW.y + Math.sin(VIEW.pitch) * distance, VIEW.z + Math.cos(VIEW.pitch) * distance)
-  camera.lookAt(x, VIEW.y, VIEW.z)
-  camera.setViewOffset(w, h, 0, h * VIEW.lift * smooth(lifted), w, h)
+  const distance = cam.tall / (2 * Math.tan(THREE.MathUtils.degToRad(VIEW.fov / 2)))
+  camera.position.set(cam.x, VIEW.y + Math.sin(VIEW.pitch) * distance, VIEW.z + Math.cos(VIEW.pitch) * distance)
+  camera.lookAt(cam.x, VIEW.y, VIEW.z)
+  camera.setViewOffset(w, h, 0, h * cam.shift, w, h)
 }
 function resize(): void {
   renderer.setSize(window.innerWidth, window.innerHeight)
@@ -125,9 +144,8 @@ if (params.has('goods')) for (const { id, max } of GOODS) game.port.levels[id] =
 if (params.has('town')) for (const { id, max } of TOWN) game.port.levels[id] = Math.min(max, Number(params.get('town')))
 if (params.has('wide')) game.wide = true
 if (params.has('x')) viewX = Number(params.get('x'))
-aim()
 
-const fx = new Fx(camera, document.getElementById('fx')!, () => document.querySelector<HTMLElement>('#cash .coin')!)
+const fx = new Fx(camera, document.getElementById('fx')!, document.getElementById('spent')!, () => document.querySelector<HTMLElement>('#cash .coin')!)
 
 // Every port the player runs is a whole diorama of its own. All of them keep working; one is on screen.
 interface World {
@@ -161,6 +179,7 @@ function open(port: Port): World {
     if (!onTime) return fx.late(at, Math.max(0, -bonus), note || undefined)
     // One of the player's own ships earns her freight box by box and no bonus on leaving.
     if (bonus > 0) fx.earn(at, bonus, note)
+    ui.stamping()
     fx.stamp(at, document.getElementById('permits')!, () => ui.stamped())
     if (game.sound && bonus > 0) (bonus >= WINDFALL ? windfall : payout)()
   }
@@ -246,11 +265,8 @@ function scenery(dt: number): void {
   // A typhoon on its way clouds over and brings rain ahead of it.
   const weather = here.terminal.storm ? 'storm' : here.terminal.signal !== null ? 'rain'
     : fixedWeather ?? (racing ? 'fair' : undefined) ?? forecast(game.time, here.port.def.look, game.ports.indexOf(here.port))
-  const whole = smooth(far)
   sky.update(dt, fixedHour ?? (racing ? 13 : hourAt(game.time)), WEATHERS[weather], {
-    x: viewX + (WEST + FULL_WIDTH / 2 - viewX) * whole,
-    span: closeWidth() + (FULL_WIDTH - closeWidth()) * whole,
-    tall: Math.max((VIEW.width + (FULL_WIDTH - VIEW.width) * whole) / camera.aspect, VIEW.height),
+    x: cam.x, span: cam.tall * camera.aspect, tall: cam.tall,
   }, here.water, here.port.def.look, skyOver !== here.port)
   skyOver = here.port
   const storm = sky.weather.gloom > 0.5
@@ -293,11 +309,11 @@ function splash(e: PointerEvent): void {
     water.disturb(hit.x, hit.z, -0.012, 0.12)
   }
 }
-const closeUp = () => !game.wide && !ui.managing
-function pan(by: number): void {
-  if (!closeUp()) return
-  viewX += by
-  aim()
+const closeUp = () => ui.managing || !game.wide
+// Slides the view by this share of the strip's width. The camera eases after it.
+function slide(share: number): void {
+  if (ui.managing) pan += share * cam.tall * camera.aspect
+  else if (!game.wide) viewX += share * closeWidth()
 }
 const canvas = renderer.domElement
 // The pointer's last position while it is held down on the world, and how far it has travelled since the press.
@@ -321,7 +337,7 @@ canvas.addEventListener('pointermove', (e) => {
   const moved = e.clientX - held
   held = e.clientX
   dragged += Math.abs(moved)
-  if (closeUp()) pan((-moved * closeWidth()) / window.innerWidth)
+  if (closeUp()) slide(-moved / window.innerWidth)
   else splash(e)
 })
 canvas.addEventListener('pointerleave', () => {
@@ -329,22 +345,23 @@ canvas.addEventListener('pointerleave', () => {
   ui.point(null, 0, 0)
 })
 for (const end of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(end, () => (held = null))
-// A plain click, not the end of a drag: on something in the port it opens that thing's options,
-// on empty ground it puts every tray away.
+// A plain click, not the end of a drag: on something in the port it opens the folder that thing belongs to,
+// on empty ground it puts the panel away.
 canvas.addEventListener('click', (e) => {
   if (dragged >= 6) return
   const target = under(e.clientX, e.clientY)
-  if (target) ui.pick(target, e.clientX)
+  if (target) ui.pick(target)
   else ui.dismiss()
 })
 canvas.addEventListener('wheel', (e) => {
   const turn = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
-  pan((turn * closeWidth()) / window.innerWidth)
+  slide(turn / window.innerWidth)
 }, { passive: true })
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return
-  if (e.key === 'ArrowLeft') pan(-1.2)
-  if (e.key === 'ArrowRight') pan(1.2)
+  if (ui.key(e.key)) return
+  if (e.key === 'ArrowLeft') slide(-0.1)
+  if (e.key === 'ArrowRight') slide(0.1)
 })
 
 // Contact shading: a first pass measures how hemmed in every surface is, and the picture proper lets
@@ -425,24 +442,20 @@ const ui = new UI(game, events, fx, {
     show()
     ui.portChanged()
   },
-  // The stretch of the port in view, as fractions of its length.
-  view: () => {
-    const whole = far > 0.5
-    const center = whole ? WEST + FULL_WIDTH / 2 : viewX
-    const half = Math.min(FULL_WIDTH, whole ? FULL_WIDTH : closeWidth()) / 2
-    return { from: (center - half - WEST) / FULL_WIDTH, to: (center + half - WEST) / FULL_WIDTH }
-  },
-  lookAt: (fraction) => {
-    game.wide = false
-    viewX = WEST + fraction * FULL_WIDTH
-    aim()
-  },
   zoom: () => {
     game.wide = !game.wide
     game.save()
   },
 }, { open: params.get('panel'), hover: params.get('hover'), pick: params.get('pick'), alerts: !fresh })
 fx.enabled = true
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+// Brings the camera this much of the way to where it belongs.
+function approach(share: number): void {
+  const to = goal(ui.look)
+  for (const key of ['x', 'tall', 'shift'] as const) cam[key] += (to[key] - cam[key]) * share
+  aim()
+}
+approach(1)
 
 // ?demo replays the money effects on a loop, for looking at them.
 if (params.has('demo')) {
@@ -512,20 +525,6 @@ renderer.setAnimationLoop((now) => {
     ui.point(target, pointer.x, pointer.y)
     canvas.style.cursor = target ? 'pointer' : closeUp() ? 'grab' : 'default'
   }
-  // The Town tab goes to the town, and the Goods tab to the goods yard. Every other tab shows the whole port.
-  const farGoal = !ui.visiting && (game.wide || ui.managing) ? 1 : 0
-  if (ui.visiting) {
-    viewX += ((ui.visiting === 'town' ? BLOCK.x1 : GOODS_X) - viewX) * Math.min(1, elapsed * 6)
-    aim()
-  }
-  // Both are lifted less: with the chips out of the way there is room for its roofs.
-  const liftGoal = ui.visiting ? 0.42 : ui.managing ? 1 : 0
-  if (far !== farGoal || lifted !== liftGoal) {
-    const step = elapsed / 0.5
-    const towards = (from: number, to: number) => from + Math.sign(to - from) * Math.min(step, Math.abs(to - from))
-    far = towards(far, farGoal)
-    lifted = towards(lifted, liftGoal)
-    aim()
-  }
+  approach(calm ? 1 : 1 - Math.exp(-elapsed * 6.5))
   draw()
 })

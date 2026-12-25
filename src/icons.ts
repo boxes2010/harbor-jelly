@@ -226,9 +226,12 @@ export const hat = (grade: number) => svg(
   `<path d="M2.8 10.4a5.2 5.2 0 0110.4 0z" ${fill(HATS[grade][0])} stroke="var(--c-${HATS[grade][1]})" stroke-width=".7"/>`
   + rect(6.9, 4.2, 2.2, 6.2, 1.1, HATS[grade][1]) + rect(1.2, 10, 13.6, 2.6, 1.3, HATS[grade][1]), 16)
 
-export const INFO = svg(
-  `<circle cx="6" cy="3" r="1.2" fill="currentColor"/>`
-  + `<path d="M6 5.6v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`, 12)
+export const HAMMER = svg(
+  line('M7 28L19 13', 'timber', 4)
+  + `<path d="M12 6.5l13 10.6 3-3.6q1-1.3-.3-2.4L18.5 3.7q-1.4-1-2.6.2z" ${fill('slate')} stroke="var(--c-slate)" stroke-width="1.5" stroke-linejoin="round"/>`)
+export const SLIDERS = svg(
+  line('M4 9h24M4 16h24M4 23h24', 'slate', 2.6) + `<circle cx="20" cy="9" r="4" ${fill('signalRed')}/><circle cx="10" cy="16" r="4" ${fill('signalYellow')}/>`
+  + `<circle cx="22" cy="23" r="4" ${fill('signalBlue')}/>`)
 export const UP = svg(
   `<path d="M6 9.6V2.8M2.9 5.6L6 2.4l3.1 3.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`, 12)
 export const SWAP = svg(

@@ -9,13 +9,14 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `npm run shot` builds and saves a screenshot to `shot.png` after 7 seconds, using a throwaway save.
 - Dev switches go in the URL query, or in `HARBOR_QUERY` for Electron (for example `HARBOR_QUERY="fresh=1&ff=600" npm run shot`):
   `fresh` ignores and never writes the save, `ff=<seconds>` fast-forwards and logs a `STATS` line, `speed=<n>` (as the Port tab's Speed),
-  `money=<n>` (the port on screen), `company=<n>`, `start` (the choice of a first harbour), `levels=max`, `events` (an event every 40 s), `panel=build|goods|town|crew|ships|port`,
+  `money=<n>` (the port on screen), `company=<n>`, `start` (the choice of a first harbour), `levels=max`, `events` (an event every 40 s), `panel=build|goods|town|crew|ships|port`
+  (`panel=build/yard` for one of its folders),
   `hover=<upgrade id>` (pins a build card and its blueprint), `press=<css selector>` (clicks it after 5 s;
   several selectors parted by `;` are clicked in turn, half a second apart),
   `demo` (replays the money effects on a loop), `ports=2` (own every port), `port=1` or `port=shanghai` (own
   that port and start on it), `typhoon=<seconds>` (brings the next typhoon that near),
   `wide` (start on the whole-port view), `x=<n>` (start the close view at that point along the quay),
-  `fps` (log the work per frame), `permits=<n>`, `pick=<kind>:<n>` (opens a clicked thing's tray: `berth:0`,
+  `fps` (log the work per frame), `permits=<n>`, `pick=<kind>:<n>` (as if that thing were clicked: `berth:0`,
   `site:1`, `block:9`, `plot:3`, `tractors`, `gate`, `channel`). `hover` also takes a place: `hover=crane@0`.
   `god` starts in god mode. `zoom=<n>` brings the close view n times nearer, for looking at models (use it with
   `HARBOR_HEIGHT=800`). `flat` draws without contact shading. `hour=<0 to 24>` and
@@ -142,16 +143,22 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   repeats the ordinary small step of the simulation, never a longer one, and leaves out coins, wakes, chimes and
   notifications (`Terminal.hasty` also looks the roster over only four times a second); the chip shows the speed really reached. It plays on the real save unless `fresh=1` is given.
 - Environmental limits (an emissions cap) are planned but not built.
-- Building is done on the thing itself. Clicking the town opens the Town tab, and the goods yard the Goods tab. Clicking something in the port (`Terminal.pick` finds it, `offersFor` in
-  `ui.ts` says what belongs to it) opens a small tray with only that thing's options. The Build tab is the
-  overview and lets the port choose the place.
+- Everything is done in one panel at the left (`#side`), opened by the six tabs beside it and sorted into folders
+  (`FOLDERS` in `ui.ts`, which also says what each folder sells). A new upgrade needs a folder to be sold in.
+  Clicking something in the port (`Terminal.pick` finds it, `UI.pick` says where it leads) opens its folder at that
+  place. A berth has folders of its own: its cranes or gangs, how it is run, and what it can be turned into. In a tab's own
+  folders the port chooses the place.
+- The advice has no line of its own on screen. `UI.advice` finds the folder that holds the answer, which gets a red
+  dot, shows the words, and is where its tab opens. When the answer is in no link of the chain, `Diagnosis.act`
+  says whether it lies in hiring, in the lines, or in waiting. Keep every text of `Terminal.diagnosis` under some
+  90 letters, or the panel cuts it off.
 - Places are real: a quay crane belongs to the berth it was bought for (`Port.cranes`), and yard blocks are
   opened one by one (`Port.blocks`). `Port.levels` keeps the totals; `Port.settle()` reconciles the two.
 - Nothing is offered before it makes sense. `Port.needs(offer)` holds every prerequisite; add new ones there:
   berths open in order and come with their first crane, cranes go only to open berths and a third needs
   dredging, a yard block opens only beside one already open, three tractors to a crane, a gate lane to a block.
   The advice never recommends something that is still waiting on a prerequisite.
-- The player arranges the port as well as building it, from a berth's own tray: which lines' ships are kept
+- The player arranges the port as well as building it, from a berth's own folders: which lines' ships are kept
   for it (`Port.homes`), whether its cranes get idle tractors first (`Port.first`), and sending one of its
   cranes along the rails to the berth next door (`Game.moveCrane`). A berth run this way flies a signal mast.
   Left alone, ships take the first free berth and cranes are spread evenly, which works but wastes the big lines.
@@ -167,8 +174,8 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `src/sim/` is the game: `terminal.ts` runs one port, `game.ts` holds the company's money and a `Port` for each terminal (cash, permits, levels, contracts, reliability, record) plus the save, `events.ts` the rare decisions, plus `ship.ts` (three size classes from `layout.ts`), `crane.ts` (quay cranes), `gantry.ts` (yard cranes, one lift at a time per block), `vehicles.ts`, `yard.ts`.
 - A port is one long block (`BLOCK` in `src/kit.ts`), the terminal between `TERMINAL_X0` and `TERMINAL_X1` with the goods
   yard west of it and the town east, with four berths (`BERTH_X`) and twelve yard blocks, more than
-  the strip shows at once. There are two views: close up, dragged along the quay, and the whole port. The build
-  tray always shows the whole port. Sizes and counts come from those constants; do not hard-code positions.
+  the strip shows at once. There are two views: close up, dragged along the quay, and the whole port. While the
+  panel is open the camera goes where the open folder wants it (`UI.look`, `goal` in `main.ts`). Sizes and counts come from those constants; do not hard-code positions.
 - Every owned port is simulated all the time; `src/main.ts` keeps one `World` per port and shows one of them.
   `PORTS` in `game.ts` lists the ports, their lines, their rules and their scenery look (`harbor.ts`).
   The hour of the day is the simulation's (`src/sim/clock.ts`): trucks keep to it.
@@ -214,10 +221,10 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   gold, counted up and showered with coins), `src/icons.ts` the card pictures.
 - The interface builds its markup once and then patches text and classes in place. Never rebuild a live button:
   a click is lost if its element is replaced between press and release.
-- The tray is pictures first. A card is its picture, its name and its price; everything else it has to say is in
-  a `data-tip` attribute (or `describe()` for an upgrade) and is shown in the line above the tray when the
-  pointer is on it, or kept there by the card's info button. Put no running text in a tray.
-- `src/harbor.ts` is the static ground, quay and terminal buildings (it calls `models/town.ts`), `src/ui.ts` and `src/ui.css` the HUD, drawer and event card, `src/sound.ts` the event chime and system notification.
+- The panel is pictures first. A card is its picture, its name, its level and its price; what it does is said by
+  `describe()` in the one line at the top of the panel, in two rows at most. Longer words go in a `data-tip` attribute and are
+  shown beside the panel (`#note`). Put no running text on a card.
+- `src/harbor.ts` is the static ground, quay and terminal buildings (it calls `models/town.ts`), `src/ui.ts` and `src/ui.css` the status chips, tabs, panel and event card, `src/sound.ts` the event chime and system notification.
 - `src/sky.ts` is the backdrop and the light: the hour (a day is 24 minutes of game time), the weather over each
   port (`forecast`, which follows from the time alone and is only scenery), clouds, moon, stars, rain and mist.
   A storm is the one kind of weather the game itself causes. The moods of the day are `MOODS` in `src/style.ts`.

@@ -115,7 +115,7 @@ The interface is part of the toy: enamel pieces and painted tokens, not app chro
 
 - **Typeface.** M PLUS Rounded 1c (bundled). 500 for running text, 700 for captions, 800 for names and buttons,
   900 for numbers. Sentence case everywhere; capitals only on a ship's side plate.
-- **Plates** (status chips, tray, cards, event card) are opaque `enamel` or `tile` with a 1.5 px ink outline at
+- **Plates** (status chips, tabs, panel, cards, event card) are opaque `enamel` or `tile` with a 1.5 px ink outline at
   13% and a soft shadow, corners 10 to 16 px. No frosted glass.
 - **Buttons are the only pieces with a lip**: a 3 px darker edge under the face, and they sink when pressed.
   Gold (`signalYellow` on `coinEdge`) spends money or commits. Red destroys. A flat grey well cannot be pressed yet.
@@ -126,37 +126,45 @@ The interface is part of the toy: enamel pieces and painted tokens, not app chro
 - **A big bonus is celebrated.** From `WINDFALL` up the amount is written in gold with a dark gold outline, runs
   up from nothing, and sends a shower of fat coins to the counter, which swells as they land. Nothing else is
   ever written in gold.
-- **Switches on a thing's tray** (`.pick`) are flat pills: tile when off, ink with white lettering when on. A
-  line's pill carries a dot in its hull colour.
+- **Choices** (`.pick`) are flat pills: tile when off, ink with white lettering when on. A line's pill carries a
+  dot in its hull colour.
 - **Permits and crews** each have one token, used wherever they appear: a red council seal and a yellow hard
-  hat. On a price button they follow the cash; one the player lacks turns red. In the world a waiting crew is a
-  docker in a hard hat outside the terminal office.
-- **Chain colours.** Berth `signalBlue`, Cranes `signalRed`, Yard `amber`, Gate `green`: on section spines, level
-  pips and the tag in the advice line. The town is no link of the chain and is `berry`. The goods yard is `violet`.
-- **The advice lamp** says how things are, never which link: green for fine, amber for room to improve, red for
-  trouble. The link is named by its coloured tag beside the lamp.
+  hat. Permits follow the cash on a price button, and one the player lacks turns red. A hat stands on a card's
+  picture only when there is nobody to work the thing. In the world a waiting crew is a docker in a hard hat
+  outside the terminal office.
+- **Chain colours.** Berth `signalBlue`, Cranes `signalRed`, Yard `amber`, Gate `green`: on the level
+  marks of a card. The town is no link of the chain and is `berry`. The goods yard is `violet`, other yards `navy`.
+- **Dots** lead the player and are the only marks on tabs and folders: red on the folder that would mend the
+  slowest link in the port, yellow where there is something new to buy or take on. A yellow dot goes once the folder
+  has been opened.
 - **Blueprint blue** (`blueprint` outline, `blueprintFill` body) means "not built yet": the outline of the card
   under the pointer and the same thing drawn in the world. Use it for nothing else.
 - **Icons** are small pictures built from the same blocks and colour tokens as the world. No line icons.
-- **The picture is the card.** A card shows what it is as a picture about 50 px across, its name in one line and
-  its price as the button. Its level runs up the left edge as pips, and what it takes besides cash sits on the
-  picture as tokens. No sentence is ever printed on a card: what it does is said in the line above the tray
-  while the pointer is on it, and the small round info button pins that line for someone who is not hovering.
+- **Six tabs and one panel.** The tabs stand down the left edge and are all there is while the port runs itself. A
+  tab opens the panel beside them, 300 px wide, with its things sorted into folders along the top. A folder holds a
+  few cards, three to a view. Nothing lies along the bottom of the strip.
+- **The picture is the card.** A card shows what it is as a picture 48 px across, its name in one line, its level as
+  marks (or a count past eight) and its price as the button. No sentence is ever printed on a card.
+- **One line of words.** Under a folder's name there are two rows of 12 px type at most, some 90 letters: what the
+  card under the pointer does, or else the port's advice if this is the folder it is about, or else how things stand.
+  Whatever needs more (`data-tip`) stands in a dark note beside the panel while the pointer is on it, never over
+  the cards. There are no info buttons.
+- **Quiet corners.** Only the cash is always on show. Any other chip comes out with the tab it belongs to
+  (`data-with`), or when it means trouble, and permits also when a stamp lands.
 - **People are hard hats.** A worker is a hat in the colour of their grade (yellow hand, orange skilled hand,
   blue leading hand, white foreman) over three pips for their skill at the post they hold. A dashed tile is
   someone asking for work or a post with nobody on it; a gold arrow means ready for promotion.
 - **A ship is her side plate**, as long as her class, with what she carries as a small picture beside it.
-- **A rush job is `orange`**: its spine, the rim of its card and of its chip, and the stopwatch. The chip is in the
+- **A rush job is `orange`**: the rim of its card and of its chip, and the stopwatch. The chip is in the
   status row only while there is one, first as the offer and then as the time left. The ship herself flies three
   signal flags at the bow, and no other ship does.
-- **Motion** only answers an action or a real event (a payment, a ship leaving, a purchase). The one standing
-  exception is the pulsing spine of the slowest link.
+- **Motion** only answers an action or a real event (a payment, a ship leaving, a purchase).
 - **Pointing at the world.** Whatever can be clicked shows its name beside the pointer and gets the blueprint
-  outline (a machine) or a blueprint pad on the ground (a place not built yet). Its tray opens under the click
-  and holds only its own cards; a card that is waiting on something else says what, in red, with a "Not yet" button.
-- While the tray is open the camera pulls back to the whole block, so the tray never hides what is being built.
-  The Town tab goes to the town instead, and puts away every chip but the cash, which would cover its roofs.
-  The Goods tab does the same at the goods yard.
+  outline (a machine) or a blueprint pad on the ground (a place not built yet). A click opens the folder it belongs
+  to, and a berth has folders of its own. A card that is waiting on something else has a lock for a price, and the
+  line says in red what it waits for.
+- **The camera goes with the folder** (`UI.look`): to the cranes, the yard, the gate, the town, framed in the part of
+  the strip that the panel leaves clear. It eases there in about half a second, and can be dragged on from there.
 - Changing port is a sheet of paper sliding across the view; the diorama is swapped while it is covered.
 
 ## Prompt for generating new content in this style

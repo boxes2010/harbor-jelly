@@ -136,6 +136,8 @@ export type Cause = 'tractors' | 'yardCranes' | 'yard' | 'exports' | 'gate' | 'c
 export interface Diagnosis {
   cause: Cause | null
   stage: ChainStage | null
+  // Where the answer lies when it is not in a link of the chain: hiring, the lines signed, or nothing to be done but wait.
+  act?: 'crew' | 'lines' | 'wait'
   text: string
 }
 
@@ -555,16 +557,8 @@ export class Terminal {
     return due === undefined ? null : Math.max(0, due - this.game.time)
   }
 
-  // The slowest link right now, and what to do about it. A typhoon on its way is said first.
+  // The slowest link right now, and what to do about it.
   diagnosis(): Diagnosis {
-    const found = this.diagnose()
-    const signal = this.signal
-    if (signal === null) return found
-    const left = `${Math.floor(signal / 60)}:${String(Math.floor(signal % 60)).padStart(2, '0')}`
-    return { ...found, text: `Typhoon signal is up: it strikes in ${left}. ${found.text}` }
-  }
-
-  private diagnose(): Diagnosis {
     const l = this.lost
     const port = this.port
     // Only advise what can actually be built: not something still waiting on something else.
@@ -573,42 +567,42 @@ export class Terminal {
     if (this.held) {
       const text = this.typhoon ? 'Everything is lashed down until the typhoon has blown over.'
         : this.storm ? 'Cranes are stopped for the storm.' : 'Work is stopped.'
-      return { cause: null, stage: null, text }
+      return { cause: null, stage: null, act: 'wait', text }
     }
-    if (this.dredger) return { cause: null, stage: null, text: 'The channel is shut while the dredger deepens it.' }
+    if (this.dredger) return { cause: null, stage: null, act: 'wait', text: 'The channel is shut while the dredger deepens it.' }
     const idle = port.vacancies().length
     if (idle) {
       return {
-        cause: null, stage: null,
-        text: `${idle === 1 ? 'A machine stands' : `${idle} machines stand`} idle with nobody to work ${idle === 1 ? 'it' : 'them'}. Take someone on in the Crew tab.`,
+        cause: null, stage: null, act: 'crew',
+        text: `${idle === 1 ? 'A machine stands' : `${idle} machines stand`} idle with nobody to work ${idle === 1 ? 'it' : 'them'}. Take someone on.`,
       }
     }
     if (l.yard > 6 && l.yard >= l.tractors) {
       // A full yard is the gate's doing when boxes sit ready with no truck to take them.
       if (backlog > 12 && room('gate')) {
-        return { cause: 'gate', stage: 'Gate', text: 'The yard is full of imports waiting for trucks. Add gate lanes to clear them.' }
+        return { cause: 'gate', stage: 'Gate', text: 'The yard is full of imports waiting for trucks. Add gate lanes.' }
       }
       if (!room('yardBlock') && !room('stackHeight') && port.def.rules?.plots) {
         return {
-          cause: 'yard', stage: null,
-          text: 'The yard is full and the city has no more ground to give. Ask the biggest lines for fewer sailings, or keep lines whose cargo leaves sooner.',
+          cause: 'yard', stage: null, act: 'lines',
+          text: 'The yard is full and there is no more ground. Ask the biggest lines for fewer sailings.',
         }
       }
       return {
         cause: 'yard', stage: 'Yard',
-        text: 'The yard is full, so cranes are waiting for space. Add yard blocks or stack higher.',
+        text: 'Cranes are waiting for space in the yard. Add yard blocks or stack higher.',
       }
     }
     if (l.yardCranes > 30 && l.yardCranes > l.working * 0.5) {
       if (!room('yardCrane') && !room('yardBlock')) {
         return {
-          cause: 'yardCranes', stage: null,
-          text: 'Tractors and trucks are queuing at the yard cranes, and the yard has no room to grow. This port has all the ships it can turn round: ask a line for fewer sailings.',
+          cause: 'yardCranes', stage: null, act: 'lines',
+          text: 'Queues at the yard cranes, and no room to grow. Ask a line for fewer sailings.',
         }
       }
       return {
         cause: 'yardCranes', stage: 'Yard',
-        text: 'Tractors and trucks are queuing at the yard cranes. Speed the yard cranes up, or add yard blocks.',
+        text: 'Queues at the yard cranes. Speed them up, or add yard blocks.',
       }
     }
     if (l.tractors > l.working * 0.3 && l.tractors > 6) {
@@ -623,44 +617,44 @@ export class Terminal {
     if (l.tide > TIDE_WAIT) {
       const text = 'Deep ships are waiting for high water. '
       return room('dredge')
-        ? { cause: 'channel', stage: 'Berth', text: text + 'Dredge deeper than they need and they come and go at any tide.' }
-        : { cause: 'channel', stage: null, text: text + 'The dredger is on its way.' }
+        ? { cause: 'channel', stage: 'Berth', text: text + 'Dredge deeper and they can use any tide.' }
+        : { cause: 'channel', stage: null, act: 'wait', text: text + 'The dredger is on its way.' }
     }
     if (l.channel > CHANNEL_WAIT && room('tug')) {
       return {
         cause: 'channel', stage: 'Berth',
-        text: 'Ships are waiting for the channel to clear. Tugs move them in and out faster.',
+        text: 'Ships are waiting for the channel to clear. Tugs move them faster.',
       }
     }
     if (l.queue > 40) {
       const text = 'Ships are queuing offshore. '
       // Late ships earn no stamps, so a port that cannot keep up cannot wait for a permit to save it.
-      const drop = port.reliability < 50 && port.contracts.length > 1 ? ' Or drop a line until the port keeps up.' : ''
+      const drop = port.reliability < 50 && port.contracts.length > 1 ? ' Or drop a line.' : ''
       if (l.home > 20) {
         return {
           cause: 'queue', stage: 'Berth',
-          text: text + 'Some are waiting for their own berth while another stands empty: let those lines take any berth.',
+          text: text + 'Let the lines with a berth of their own take any berth.',
         }
       }
       if (room('crane') || room('craneSpeed')) {
         return { cause: 'queue', stage: 'Cranes', text: text + 'Add cranes or speed them up.' + drop }
       }
       if (room('berth')) {
-        return { cause: 'queue', stage: 'Berth', text: text + 'The cranes are at their limit: open another berth.' + drop }
+        return { cause: 'queue', stage: 'Berth', text: text + 'The cranes are at their limit: open a berth.' + drop }
       }
       if (room('tug')) return { cause: 'queue', stage: 'Berth', text: text + 'Tugs would clear the channel sooner.' + drop }
-      return { cause: 'queue', stage: null, text: text + 'This port is working at its limit.' + drop }
+      return { cause: 'queue', stage: null, act: 'lines', text: text + 'This port is at its limit.' + drop }
     }
     if (this.busy < ROOM_TO_GROW) {
-      return { cause: null, stage: null, text: 'Running smoothly, with room for another line.' + this.tip() }
+      return { cause: null, stage: null, act: 'lines', text: 'There is room for another line.' + this.tip() }
     }
     // Nothing is wrong, but another line would not fit. Point at what would make room.
-    const text = `Running smoothly, but the berths are busy ${Math.round(this.busy * 100)}% of the time. `
+    const text = `The berths are busy ${Math.round(this.busy * 100)}% of the time. `
     if (room('crane') || room('craneSpeed')) {
       return { cause: null, stage: 'Cranes', text: text + 'More or faster cranes would make room for another line.' }
     }
     if (room('berth')) return { cause: null, stage: 'Berth', text: text + 'Another berth would make room for another line.' }
-    return { cause: null, stage: null, text: text + 'This port is close to its limit.' }
+    return { cause: null, stage: null, act: 'lines', text: text + 'This port is close to its limit.' }
   }
 
   // With nothing wrong, a word on where a better arrangement would pay: the richest line whose last ship
@@ -672,11 +666,14 @@ export class Terminal {
       .filter((id) => port.last[id] && port.last[id].used <= 1 && port.last[id].used > PACE[0].within && port.home(id) === null)
       .map((id) => port.contract(id))
       .sort((a, b) => b.bonus - a.bonus)[0]
-    return slow ? ` ${slow.line} would pay more for a faster turn: keep a berth for its ships and give it more cranes.` : ''
+    return slow ? ` ${slow.line} would pay more with a berth of its own.` : ''
   }
 
+  // The advice in one line. A typhoon on its way is said first.
   hint(): string {
-    return this.diagnosis().text
+    const { text } = this.diagnosis()
+    return this.signal === null ? text
+      : `Typhoon signal is up: it strikes in ${Math.floor(this.signal / 60)}:${String(Math.floor(this.signal % 60)).padStart(2, '0')}. ${text}`
   }
 
   // How bad each kind of delay has been lately, from 0 to 1.
