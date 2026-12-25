@@ -179,7 +179,9 @@ export function fuse(source: THREE.Object3D): THREE.Group {
     const mesh = object as THREE.Mesh
     if (!mesh.isMesh || (object as THREE.InstancedMesh).isInstancedMesh || Array.isArray(mesh.material)) return
     const material = mesh.material as THREE.MeshStandardMaterial
-    const part = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+    // Corners stay shared, so a smooth shape costs one vertex a corner and not one a triangle.
+    const part = mesh.geometry.clone()
+    if (!part.index) part.setIndex([...Array(part.attributes.position.count).keys()])
     part.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toLocal, mesh.matrixWorld))
     for (const name of Object.keys(part.attributes)) {
       if (name !== 'position' && name !== 'normal' && !(name === 'color' && material.vertexColors)) part.deleteAttribute(name)

@@ -356,7 +356,7 @@ export function buildHarbor(def: PortDef): Harbor {
   seabed(group, still)
   group.add(fuse(still), ...BERTH_X.map((_, berth) => numeral(berth)))
 
-  const town = buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def))
+  const town = buildTown(style, PORTS.filter((port) => port.look === style).indexOf(def), def.city)
   town.add(goodsSteps())
   group.add(town.group)
   const floaters: Floater[] = []

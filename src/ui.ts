@@ -14,7 +14,7 @@ import { BLOCK, LIVERIES } from './kit'
 import { GOODS_X } from './models/goods'
 import type { Events } from './sim/events'
 import {
-  CARGO, COMPANY_SHARE, CREW_POOL, ENGINES, FITS, GOODS, GOODS_SHARE, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, SPEEDS, STAMPS_PER_PERMIT, STREAK, TOWN_RANKS, TRAIN_TIME,
+  CARGO, COMPANY_SHARE, CREW_POOL, ENGINES, FITS, GOODS, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, SPEEDS, STAMPS_PER_PERMIT, STREAK, TOWN_RANKS, TRAIN_TIME,
   WORKS, upgradeOf as upgrade,
   type CargoId, type ChainStage, type Contract, type Design, type GoodsId, type Industry, type Offer, type Port, type Price, type UpgradeId,
   type Vessel, type Works,
@@ -23,6 +23,7 @@ import { BERTH_X, CLASSES, GATE_X, type ClassId } from './sim/layout'
 import { ASKING, MAX_QUEUE, URGENT, type Cause, type Target, type Terminal } from './sim/terminal'
 import { chime, notify, purchase, signed } from './sound'
 import { C } from './style'
+import { city } from './city'
 
 type Tab = 'build' | 'goods' | 'town' | 'crew' | 'ships' | 'port'
 const TABS: { id: Tab; name: string; icon: string }[] = [
@@ -163,7 +164,7 @@ function naming(target: Target, port: Port): [string, string] {
     case 'plot': return ['Yard block', 'Not opened yet']
     case 'tractors': return ['Yard tractors', plural(1 + levels.carrier, 'tractor')]
     case 'gate': return ['Gate', plural(1 + levels.gate, 'lane')]
-    case 'town': return [`${port.def.name} town`, `${TOWN_RANKS[port.townRank].name}. Ships pay ${townPays(port)}% more`]
+    case 'town': return [`${port.def.name} town`, `${port.ranks[port.townRank].name}. Ships pay ${townPays(port)}% more`]
     case 'goods': return ['Goods yard', port.worth > 1 ? `Boxes pay ${boxPays(port)} the ordinary fee` : 'Nothing built yet']
     case 'office': return ['Terminal office', plural(port.crews, 'crew') + ' waiting']
   }
@@ -246,6 +247,15 @@ export class UI {
     for (const [name, value] of Object.entries(C)) root.setProperty(`--c-${name}`, value)
     this.alerts = options.alerts
     this.shown = game.money
+    city.start(game, {
+      reveal: (on) => this.open(on ? 'town' : null),
+      bought: (button, price, grown) => {
+        this.paid(button, price, button)
+        if (!grown) return
+        this.granted()
+        this.events.announce(`${this.port.def.name}'s town has grown: ${this.port.ranks[this.port.townRank].name}. The council sends a permit.`)
+      },
+    })
     el('#hud').innerHTML = this.hudHtml()
     el('#rail').innerHTML = `<i class="grip" title="Drag to move the strip"></i>${TABS.map(({ id, name, icon }) =>
       `<button class="tab" data-do="tab" data-arg="${id}"><span>${icon}</span>${name}<i class="dot"></i></button>`).join('')}`
@@ -351,7 +361,7 @@ export class UI {
     const picked = this.picked
     if (section === 'berth') return quay(BERTH_X[this.berth])
     if (section === 'goods') return at(GOODS_X, 1.7, -0.2)
-    if (section === 'town') return at(BLOCK.x1, 1.55, -0.25)
+    if (section === 'town') return this.towning ? city.look : at(BLOCK.x1, 1.55, -0.25)
     if (section === 'crew') {
       // Someone picked out is looked for at their post.
       const post = this.chosen === null ? null : port.find(this.chosen)?.post
@@ -382,6 +392,10 @@ export class UI {
       return true
     }
     if (!section) return false
+    if (this.towning) {
+      if (key === 'Escape' && !city.back()) this.open(null)
+      return key === 'Escape'
+    }
     if (key === 'Escape') this.open(null)
     const by = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
     if (!by) return key === 'Escape'
@@ -404,6 +418,26 @@ export class UI {
       tip.style.transform = `translate(${Math.min(x + 14, window.innerWidth - tip.offsetWidth - 8)}px, ${top}px)`
     }
     this.terminal.mark(target ?? this.marked)
+  }
+
+  // Names something in the town that the terminal knows nothing of.
+  label([name, state]: [string, string], x: number, y: number): void {
+    const tip = el('#tip')
+    tip.hidden = false
+    this.put(tip, `<b>${name}</b>${state}`)
+    const top = y - 34 < 46 ? y + 20 : y - 34
+    tip.style.transform = `translate(${Math.min(x + 14, window.innerWidth - tip.offsetWidth - 8)}px, ${top}px)`
+    this.terminal.mark(this.marked)
+  }
+
+  // Whether the Town tab is open at a port whose town has designs of its own, which has a panel to itself (`city.ts`).
+  private get towning(): boolean {
+    return this.tab === 'town' && city.here
+  }
+  private housed(): void {
+    document.body.classList.toggle('towning', this.towning)
+    city.visible(this.towning)
+    el('#side').inert = this.tab === null || this.towning
   }
 
   // What keeps its outline while the pointer is elsewhere: the thing picked, or the post of the person picked out.
@@ -451,7 +485,7 @@ export class UI {
     }
     for (const button of all('.tab')) button.classList.toggle('on', button.dataset.arg === tab)
     document.body.classList.toggle('managing', tab !== null)
-    el('#side').inert = tab === null
+    this.housed()
     if (tab !== 'crew') this.swapping = false
     this.spoken = null
     this.setFocus(this.pinned)
@@ -1493,7 +1527,7 @@ export class UI {
     if (section === 'build' || section === 'town' || section === 'goods') for (const card of all('#side section.on .page.on .card[data-up]')) this.updateCard(card)
     if (section === 'goods') {
       // What share of the boxes is of each kind: whatever is not one of the better goods is ordinary.
-      const share = (id: string) => Math.round((id ? port.levels[id as GoodsId] * GOODS_SHARE : 1 - GOODS.reduce((sum, u) => sum + port.levels[u.id] * GOODS_SHARE, 0)) * 1000) / 10
+      const share = (id: string) => Math.round((id ? port.share(id as GoodsId) : 1 - GOODS.reduce((sum, u) => sum + port.share(u.id), 0)) * 1000) / 10
       for (const tile of all('[data-mix]')) {
         const percent = share(tile.dataset.mix!)
         this.put(el('b', tile), `${percent}%`)
@@ -1587,6 +1621,10 @@ export class UI {
         if (section === id && folder.id === this.at[id]) for (const key of offers) this.seen.add(key)
         if (offers.some((key) => !this.seen.has(key))) news.add(`${id}/${folder.id}`).add(id)
       }
+    }
+    if (city.here) {
+      news.delete('town')
+      if (city.refresh()) news.add('town')
     }
     for (const button of all('.tab')) {
       const id = button.dataset.arg!
@@ -1806,7 +1844,7 @@ export class UI {
     if (needs) return `<strong>${needs}.</strong>`
     const level = port.level(offer)
     if (level >= port.max(offer)) return port.max(offer) === 1 ? 'Already built.' : 'Fully built.'
-    const step = `<em>${u.delta(port.levels[offer.id])}${u.stage === 'Town' ? `, and ${u.effect(level).toLowerCase()}` : ''}.</em>`
+    const step = `<em>${u.delta(port.levels[offer.id], port.fill(offer.id))}${u.stage === 'Town' ? `, and ${u.effect(level).toLowerCase()}` : ''}.</em>`
     const missing = this.missing(game.price(port, offer.id))
     return missing ? `${step}<br>${missing}` : `${step} ${u.desc}`
   }

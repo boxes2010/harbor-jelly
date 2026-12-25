@@ -15,6 +15,8 @@ import { Sky, WEATHERS, forecast, type WeatherName } from './sky'
 import { LIGHT } from './style'
 import { PANEL, UI, type Look } from './ui'
 import { Water } from './water'
+import { city } from './city'
+import { CATS, LEVELS, LEVEL_KINDS, SIGHTS, SIGHT_STAGES, thing } from './sim/city'
 
 const FRAME = 1 / 30
 // Running fast: the longest step of play, the milliseconds of each frame it may take, and between saves.
@@ -45,7 +47,7 @@ const scene = new THREE.Scene()
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
 scene.environmentIntensity = LIGHT.environmentIntensity
 
-const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 1, 400)
+const camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.3, 400)
 // Where the close view looks, and how far the player has dragged away from where an open folder looks.
 let viewX = 0
 let pan = 0
@@ -107,8 +109,6 @@ const sky = new Sky(scene, camera)
 const fresh = params.has('fresh')
 const game = fresh ? new Game() : Game.load()
 game.persist = !fresh
-if (params.has('money')) game.money = Number(params.get('money'))
-if (params.has('permits')) game.permits = Number(params.get('permits'))
 // ?company=<n> fills the company's purse, and ?start shows the choice of a first harbour, which ?fresh skips.
 if (params.has('company')) game.company = Number(params.get('company'))
 if (fresh) game.begun = !params.has('start')
@@ -120,6 +120,8 @@ if (wanted >= 0) {
   game.ports[wanted].owned = true
   game.active = wanted
 }
+if (params.has('money')) game.money = Number(params.get('money'))
+if (params.has('permits')) game.permits = Number(params.get('permits'))
 if (params.get('levels') === 'max') {
   for (const port of game.owned) {
     port.levels.berth = 1
@@ -148,6 +150,15 @@ if (params.has('cranes')) {
 // ?goods=<n> does the same for the goods yard.
 if (params.has('goods')) for (const { id, max } of GOODS) game.port.levels[id] = Math.min(max, Number(params.get('goods')))
 if (params.has('town')) for (const { id, max } of TOWN) game.port.levels[id] = Math.min(max, Number(params.get('town')))
+// Where the town has designs of its own it takes levels, and from ?town=8 the sights and the cats too.
+if (params.has('town') && game.port.city) {
+  const n = Number(params.get('town'))
+  for (const kind of LEVEL_KINDS) game.port.city.levels[kind] = Math.max(1, Math.min(LEVELS[kind].max, n))
+  if (n >= 8) {
+    SIGHTS.forEach(({ id }, k) => game.port.city!.things.push(thing('sights', k, id, SIGHT_STAGES)))
+    CATS.forEach((id, k) => game.port.city!.things.push(thing('cats', k, id)))
+  }
+}
 if (params.has('wide')) game.wide = true
 if (params.has('x')) viewX = Number(params.get('x'))
 
@@ -169,7 +180,7 @@ function open(port: Port): World {
   const water = new Water()
   const harbor = buildHarbor(port.def)
   const terminal = new Terminal(game, port, water)
-  harbor.town.grow(port.levels)
+  harbor.town.grow(port.scenery)
   terminal.townPart = (place, step) => harbor.town.part(place, step)
   const root = new THREE.Group()
   root.add(harbor.group, terminal.group, water.mesh, water.meniscus)
@@ -189,7 +200,7 @@ function open(port: Port): World {
     fx.stamp(at, document.getElementById('permits')!, () => ui.stamped())
     if (game.sound && bonus > 0) (bonus >= WINDFALL ? windfall : payout)()
   }
-  const world: World = { port, root, water, harbor, terminal, grown: { ...port.levels } }
+  const world: World = { port, root, water, harbor, terminal, grown: { ...port.scenery } }
   worlds.push(world)
   scene.add(root)
   return world
@@ -201,6 +212,7 @@ function show(): void {
 
 for (const port of game.owned) open(port)
 show()
+scene.add(city.group)
 // ?typhoon=<seconds> brings the next typhoon at the port on screen that near, for looking at it.
 if (params.has('typhoon')) worldOf(game.port).terminal.hasten(Number(params.get('typhoon')))
 const life = new Life()
@@ -285,13 +297,17 @@ function scenery(dt: number): void {
   here.water.update(dt)
   life.update(dt, sky.night)
   const { town } = here.harbor
-  const news = [...TOWN, ...GOODS].find(({ id }) => here.grown[id] !== here.port.levels[id])
+  const steps = here.port.scenery
+  const news = [...TOWN, ...GOODS].find(({ id }) => here.grown[id] !== steps[id])
   if (news) {
-    here.grown = { ...here.port.levels }
-    const at = town.grow(here.port.levels, news.id)
+    here.grown = { ...steps }
+    const at = town.grow(steps, news.id)
     if (at) here.terminal.onBuilt(at)
   }
   town.update(dt)
+  city.update(dt, (x, z) => here.water.height(x, z))
+  // The plain lighthouse stands until the town has its own.
+  if (town.light) town.light.visible = town.lamp.visible = !city.has('farola')
   town.lamp.rotation.y += dt * 0.9
   for (const spinner of town.spinners) spinner.object.rotation.z += dt * spinner.speed
   for (const f of [...here.harbor.floaters, ...town.floaters]) {
@@ -356,7 +372,9 @@ for (const end of ['pointerup', 'pointercancel'] as const) canvas.addEventListen
 canvas.addEventListener('click', (e) => {
   if (dragged >= 6) return
   const target = under(e.clientX, e.clientY)
-  if (target) ui.pick(target)
+  const thing = city.hit(raycaster)
+  if (thing) city.pick(thing)
+  else if (target) ui.pick(target)
   else ui.dismiss()
 })
 canvas.addEventListener('wheel', (e) => {
@@ -539,8 +557,10 @@ renderer.setAnimationLoop((now) => {
   fx.locate(worldOf(game.port).terminal.previewSpot)
   if (pointer && held === null) {
     const target = under(pointer.x, pointer.y)
-    ui.point(target, pointer.x, pointer.y)
-    canvas.style.cursor = target ? 'pointer' : closeUp() ? 'grab' : 'default'
+    const thing = city.hit(raycaster)
+    ui.point(thing || (target?.kind === 'town' && city.here) ? null : target, pointer.x, pointer.y)
+    if (thing) ui.label(city.nameOf(thing), pointer.x, pointer.y)
+    canvas.style.cursor = target || thing ? 'pointer' : closeUp() ? 'grab' : 'default'
   }
   approach(calm ? 1 : 1 - Math.exp(-elapsed * 6.5))
   draw()

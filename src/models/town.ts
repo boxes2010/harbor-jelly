@@ -51,7 +51,8 @@ export class Town {
   // What was just built, on its way up.
   private rising: { object: THREE.Group; t: number } | null = null
 
-  constructor(private steps: Map<string, Step>, readonly lamp: THREE.Object3D) {}
+  // `light` is the plain lighthouse on the mole, where the town may come to have a finer one.
+  constructor(private steps: Map<string, Step>, readonly lamp: THREE.Object3D, readonly light: THREE.Object3D | null = null) {}
 
   // Steps of something else that is put up the same way: the buildings of the goods yard.
   add(steps: Step[]): void {
@@ -80,6 +81,7 @@ export class Town {
     this.spinners = here.flatMap((one) => one.spinners)
     this.group.clear()
     this.group.add(this.joined, this.lamp, ...this.floaters.map(({ object }) => object))
+    if (this.light) this.group.add(this.light)
     for (const object of here.filter((one) => one !== fresh).flatMap((one) => one.loose)) this.group.add(object)
     this.rising = null
     if (!fresh) return null
@@ -153,7 +155,8 @@ const PEOPLE = [C.signalBlue, C.faluRed, C.ochre, C.teal, C.violet, C.cream, C.b
 // row on the terrace behind, a jetty of small boats and a lighthouse on the mole at the harbour mouth.
 // `variant` lays out another town of the same look, for harbours that share one.
 // Everything is laid out at once, so chance puts each thing in the same spot however far the town has come.
-export function buildTown(style: Look, variant = 0): Town {
+// `bare` leaves out what a town with designs of its own puts there itself: the first houses, the cars and the lighthouse.
+export function buildTown(style: Look, variant = 0, bare = false): Town {
   const look = LOOKS[style]
   const random = rand(SEEDS[style] + variant * 101)
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]
@@ -741,7 +744,7 @@ export function buildTown(style: Look, variant = 0): Town {
   for (let k = 0; k < 3; k++) cafe(SQUARE.x1 + 0.5 + k * 0.11, k % 2 ? C.amber : C.teal)
   lot(null)
   for (let x = W + 1.5; x < E - 0.4; x += 0.5 + random() * 0.5) {
-    if (x > SQUARE.x0 - 0.1 && x < SQUARE.x1 + 0.1) continue
+    if (bare || (x > SQUARE.x0 - 0.1 && x < SQUARE.x1 + 0.1)) continue
     car(x, -0.445, pick([C.teal, C.cream, C.berry, C.amber, C.paleBlue, C.faluRed]))
   }
 
@@ -870,7 +873,7 @@ export function buildTown(style: Look, variant = 0): Town {
     chip(0.022, 0.04, 0.008, look.door, 0, 0.06, 0.068),
   )
   light.position.set(moleX, 0.1, 0.2)
-  g.add(light)
+  if (!bare) g.add(light)
   const lamp = new THREE.Group()
   lamp.add(bulb(0.016, C.lampWhite, 0.036, 0, 0, 3))
   lamp.position.set(moleX, 0.54, 0.2)
@@ -879,7 +882,7 @@ export function buildTown(style: Look, variant = 0): Town {
   const steps = new Map<string, Step>()
   for (const place of [null, ...TOWN.map(({ id }) => id)]) {
     const here = lots.filter((one) => one.place === place)
-    const given = place === 'homes' ? 2 : place === 'landmarks' && famous ? 1 : 0
+    const given = place === 'homes' ? (bare ? 0 : 2) : place === 'landmarks' && famous ? 1 : 0
     const most = TOWN.find(({ id }) => id === place)?.max ?? 0
     const sorted = here.map((one, i) => ({
       one, step: i < given || !most ? 0 : 1 + Math.floor(((i - given) * most) / Math.max(most, here.length - given)),
@@ -894,7 +897,7 @@ export function buildTown(style: Look, variant = 0): Town {
       })
     }
   }
-  return new Town(steps, lamp)
+  return new Town(steps, lamp, bare ? new THREE.Group().add(fuse(new THREE.Group().add(light))) : null)
 }
 
 // A cat, sitting up or curled asleep. Bigger beside the people than a real one, or nobody would ever see it.

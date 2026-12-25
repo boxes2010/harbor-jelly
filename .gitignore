@@ -2,3 +2,4 @@ node_modules
 dist
 shot*.png
 release
+dist-portraits

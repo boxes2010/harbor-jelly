@@ -6,6 +6,8 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - `npm test` runs the simulation without a window (`test/`): on-time service, no seizing up, box conservation,
   save and load, and a player who follows the port's advice for three hours. Run it after any change to `src/sim/`.
 - `npm run dist` packages the desktop app into `release/` (unsigned; no app icon yet).
+- `npm run portraits` redraws `src/malaga/portraits.webp`, the card pictures of every design in Málaga's town. Run it after
+  changing, adding or reordering a design there.
 - `npm run shot` builds and saves a screenshot to `shot.png` after 7 seconds, using a throwaway save.
 - Dev switches go in the URL query, or in `HARBOR_QUERY` for Electron (for example `HARBOR_QUERY="fresh=1&ff=600" npm run shot`):
   `fresh` ignores and never writes the save, `ff=<seconds>` fast-forwards and logs a `STATS` line, `speed=<n>` (as Speed in the settings),
@@ -24,7 +26,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   lines' ships for those berths, `first=1` gives a berth first call on tractors and `cranes=3,2,1` sets the
   cranes at each berth. `yards=shipyard,repair,navy` opens the next stretches of quay as those yards (not with
   `levels=max`, which opens them all as container berths) and `gangs=3` gives each that many gangs.
-  `town=<n>` takes every place in the town that many steps, and `goods=<n>` every building in the goods yard.
+  `town=<n>` takes every place in the town that many steps (at Málaga, that many levels, and from 8 every sight and cat too), and `goods=<n>` every building in the goods yard.
   `fleet=2` gives the port on screen that many ships of its own, due in from sea one after another.
   `rush` puts a rush job on offer (after any `ff`; it needs a second berth), and `rush=1` takes it on.
 - `HARBOR_SHOT_AT=<ms>` moves the screenshot time, `HARBOR_WIDTH=<px>` narrows the window, `HARBOR_HEIGHT=<px>`
@@ -60,6 +62,16 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   The whole town costs about $12 million at the smallest ports, estimated at five days of playing eight hours a
   day after the quay is built; that is an estimate, not a simulated run. Later steps are bought for their looks:
   they take weeks to pay for themselves.
+- Málaga's town is of a newer kind (`PortDef.city`; `Port.city` holds its state, `src/sim/city.ts` its rules), which the other
+  ports are to get in time, each with designs of its own. It is bought in levels (`LEVELS`): a level opens styles, often adds
+  a plot, does a little more of that kind's one job (`JOB`) and makes ships pay `CITY_PAYS` more. What stands on a plot
+  (`Thing`) is the player's to dress, free and as often as they like, in any style, colour and extra that is open. Lamps and
+  promenade are one choice for the whole city. The eight sights (`SIGHTS`) are dear, wait for a rank, take three stages and
+  each have a boost no other port has; they are the last thing a port finishes. Nothing here waits on time.
+  Every job and boost on a card is real: `Port.vigour`, `errands`, `callers`, `thrift`, `pardon`, `ovation`, `share`, `boost`
+  and the theatre's third choices in `events.ts`. Never write a boost on a card that the simulation does not keep;
+  `test/city.test.ts` holds each to its words. The prices of the sights are not yet measured against a full port's takings.
+  `TOWN` cannot be bought at such a port. A save from before keeps every level and cat, and is paid back for the rest (`carryOver`).
 - A full quay lifts only so many boxes, so past that point a port grows by what is in them. The goods yard west of the
   terminal has four buildings (`GOODS` in `game.ts`), bought in eight steps each. A step makes `GOODS_SHARE` more of
   the boxes on every ship one of the better goods, which pay 4, 8, 16 and 32 times the ordinary fee (bonuses stay as
@@ -207,6 +219,12 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   work, and `allot()` sends a ship only to a yard that does her kind of work. A hull on the slip is shown as far
   as she is built by a clipping plane and is paid for at each quarter; a ship in the repair dock is lifted clear
   of the water first (`Ship.raise`); the navy also pays a retainer each minute while reliability holds.
+- `src/city.ts` puts Málaga's town in the world and has its own panel (`#city`) in place of `#side` while its Town tab is open: a page
+  for each folder, and one for each thing, where the camera goes right up to it. It redraws its page only when something in it
+  has changed, and `refresh()` patches prices and dots. `src/malaga/` holds the designs (`catalog.ts` lists them): the first
+  drafts by kind, and the ones redrawn in more detail in `finer*.ts`, which take the drafts' place. The models use many small parts,
+  so only the thing being looked at gets its full model and the rest a light one (`detail` in `fine.ts`), and a town goes up a
+  few things a frame. Measure the frame rate with `town=8` after adding a design.
 - `src/models/` is what things look like, kept apart from how they behave: `ships.ts` (hull, house and gear for
   each design of each class), `cranes.ts` (quay crane generations, yard crane tiers, trolley and spreader),
   `vehicles.ts` (tractors, trucks, gate booth, docker, tug), `vessels.ts` (the craft that come to the other

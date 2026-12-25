@@ -1,3 +1,8 @@
+import {
+  CITY_PAYS, CITY_RANKS, GONE, JOB, LEVELS, LEVEL_KINDS, SIGHTS, SIGHT_STAGES, carryOver, catCost, newCity, thing,
+  type CityState, type LevelKind, type SightId, type Thing,
+} from './city'
+import { DAY, hourAt } from './clock'
 import { PLAIN } from '../kit'
 import { C } from '../style'
 import { GRADES, PAY, WAGE, applicant, hand, promotable, samePost, wage, type Post, type Trade, type Worker } from './crew'
@@ -61,7 +66,8 @@ export interface Upgrade {
   // One short line for the card, then the full sentence, then what the next level changes.
   effect: (level: number) => string
   desc: string
-  delta: (level: number) => string
+  // `fill` is how many times its usual share of the boxes a better good takes here.
+  delta: (level: number, fill?: number) => string
   max: number
   cost: (level: number) => number
   permits?: (level: number) => number
@@ -337,7 +343,7 @@ export const GOODS: (Upgrade & { id: GoodsId; kind: string; pays: number; livery
   // Breaking the ground takes the council's leave. What is added to a building after that does not.
   permits: (n: number) => (n === 0 ? i + 1 : 0),
   effect: () => `${kind} in more boxes`,
-  delta: (n: number) => `${kind} in ${percent(n * GOODS_SHARE)} → ${percent((n + 1) * GOODS_SHARE)} of boxes`,
+  delta: (n: number, fill = 1) => `${kind} in ${percent(n * GOODS_SHARE * fill)} → ${percent((n + 1) * GOODS_SHARE * fill)} of boxes`,
 }))
 const percent = (share: number) => `${+(share * 100).toFixed(1)}%`
 export const upgradeOf = (id: UpgradeId): Upgrade => [...UPGRADES, ...TOWN, ...GOODS].find((u) => u.id === id)!
@@ -397,6 +403,8 @@ export interface PortDef {
   blurb: string
   // A second-tier harbour, where a new player can start.
   start?: boolean
+  // Has a town with designs of its own, built and dressed piece by piece (`city.ts`).
+  city?: boolean
   look: Look
   rules?: Rules
   // Smallest line first: a new port opens with only that one signed.
@@ -552,7 +560,7 @@ export const PORTS: PortDef[] = [
     ]),
   },
   {
-    sea: [-4, 37], id: 'malaga', name: 'Málaga', where: 'Spain', start: true, look: 'sunbelt',
+    sea: [-4, 37], id: 'malaga', name: 'Málaga', where: 'Spain', start: true, city: true, look: 'sunbelt',
     blurb: 'Oranges, olive oil and three hundred days of sun on the Mediterranean.',
     contracts: smallLines([
       ['Costa Feeder', 'Coastal loop', ['COSTA', 'NERJA']], ['Alboran Lines', 'Morocco run', ['ALBORAN', 'TANGIER']],
@@ -669,6 +677,7 @@ interface PortSave {
   cranes: number[]
   blocks: number[]
   urgent: Call | null
+  city: CityState | null
 }
 
 // One terminal the player owns or can buy: what is built there, who calls, and how it has done.
@@ -729,11 +738,17 @@ export class Port {
   holdUntil = 0
   stormUntil = 0
   gateSlowUntil = 0
+  // The town of a port that has designs of its own, or null where the town is only built up in steps.
+  city: CityState | null
+  // What was given back for the parts of an older town that are gone. Only for telling the player.
+  refunded = 0
+  private pardonAt = 0
 
   constructor(readonly def: PortDef) {
     this.money = Math.round(START_CASH * this.size)
     this.contracts = [def.contracts[0].id]
     this.levels.dredge = def.rules?.depth ?? 0
+    this.city = def.city ? newCity() : null
     // Each port draws its people from numbers of its own.
     this.serial = PORTS.indexOf(def) * 100000 + 1
     this.applicants.push(applicant(this.serial++))
@@ -747,15 +762,87 @@ export class Port {
 
   // The steps taken in the town, what they make of it, and how many times the bare price they make ships pay.
   get townSteps(): number {
+    if (this.city) return LEVEL_KINDS.reduce((sum, kind) => sum + this.city!.levels[kind], 0)
     return TOWN.reduce((sum, { id }) => sum + this.levels[id], 0)
   }
 
+  get ranks(): { from: number; name: string }[] {
+    return this.city ? CITY_RANKS : TOWN_RANKS
+  }
+
   get townRank(): number {
-    return TOWN_RANKS.filter((rank) => this.townSteps >= rank.from).length - 1
+    return this.ranks.filter((rank) => this.townSteps >= rank.from).length - 1
   }
 
   get appeal(): number {
-    return 1 + TOWN_PAYS * this.townSteps
+    if (!this.city) return 1 + TOWN_PAYS * this.townSteps
+    return (1 + CITY_PAYS * (this.townSteps - LEVEL_KINDS.length)) * [1, 1.5, 2][this.boost('gibralfaro')]
+  }
+
+  // What the plain town model is to show: nothing, where the town has designs of its own.
+  get scenery(): Record<UpgradeId, number> {
+    return this.city ? { ...this.levels, ...Object.fromEntries(TOWN.map(({ id }) => [id, 0])) } : this.levels
+  }
+
+  // How far a sight's boost has come: 0 without it, 1 once it stands, 2 when it has been restored.
+  boost(id: SightId): number {
+    return Math.min(2, this.city?.things.find((one) => one.kind === 'sights' && one.style === id)?.stage ?? 0)
+  }
+
+  // Levels taken past the first in one part of the town. None where the town is of the plainer kind.
+  private past(kind: LevelKind): number {
+    return this.city ? this.city.levels[kind] - 1 : 0
+  }
+
+  // How fast every hand works for the town they live in: the cafés, and by night the lamps.
+  vigour(time: number): number {
+    const hour = hourAt(time)
+    return (1 + JOB.cafes * this.past('cafes')) * (hour >= 19 || hour < 6 ? 1 + JOB.lamps * this.past('lamps') : 1)
+  }
+
+  // How many times as often as usual rush jobs come up, and ships off the timetable ask to call.
+  get errands(): number {
+    return 1 + JOB.boats * this.past('boats')
+  }
+
+  get callers(): number {
+    return 1 + JOB.promenade * this.past('promenade')
+  }
+
+  // The share of the usual price that building anything here costs.
+  get thrift(): number {
+    return 1 - 0.15 * this.boost('alcazaba')
+  }
+
+  // Whether a late ship is let off, and nothing is held against the port. Uses up the day's pardon if there is only one.
+  pardon(time: number): boolean {
+    const boost = this.boost('catedral')
+    if (!boost || (boost === 1 && time < this.pardonAt)) return false
+    this.pardonAt = time + DAY
+    return true
+  }
+
+  // How many times the bonus this ship pays for leaving on time, by how many have before her.
+  get ovation(): number {
+    const every = [0, 10, 5][this.boost('malagueta')]
+    return every && (this.stats.onTime + 1) % every === 0 ? 3 : 1
+  }
+
+  // How many times its usual share of the boxes one of the better goods takes here.
+  fill(id: UpgradeId): number {
+    const boost = this.boost('cubo')
+    return id === 'luxury' ? (boost ? 2 : 1) : boost > 1 && (id === 'medicine' || id === 'electronics') ? 1.5 : 1
+  }
+
+  // The share of the boxes that are one of the better goods. The best have first call on the room there is.
+  share(id: GoodsId): number {
+    let room = 1
+    for (let i = GOODS.length - 1; i >= 0; i--) {
+      const share = Math.min(room, this.levels[GOODS[i].id] * GOODS_SHARE * this.fill(GOODS[i].id))
+      if (GOODS[i].id === id) return share
+      room -= share
+    }
+    return 0
   }
 
   // The colour, and so the contents, of the next box through the port: one of the better goods as often as their
@@ -763,7 +850,7 @@ export class Port {
   paint(plain: readonly number[], chance: () => number): number {
     if (GOODS.some(({ id }) => this.levels[id])) {
       let draw = chance()
-      for (const { id, livery } of GOODS) if ((draw -= this.levels[id] * GOODS_SHARE) < 0) return livery
+      for (const { id, livery } of GOODS) if ((draw -= this.share(id)) < 0) return livery
     }
     return plain[Math.floor(chance() * plain.length)]
   }
@@ -774,7 +861,7 @@ export class Port {
   }
 
   get worth(): number {
-    return GOODS.reduce((sum, { id, pays }) => sum + this.levels[id] * GOODS_SHARE * (pays - 1), 1)
+    return GOODS.reduce((sum, { id, pays }) => sum + this.share(id) * (pays - 1), 1)
   }
 
   // What the port has kept: its takings less the company's cut and the wages.
@@ -1047,6 +1134,7 @@ export class Port {
   needs(offer: Offer): string | null {
     const { levels, cranes, blocks } = this
     const at = this.where(offer)
+    if (this.city && TOWN.some(({ id }) => id === offer.id)) return 'This town has designs of its own'
     switch (offer.id) {
       case 'berth':
         // The quay is built outwards from the town, one berth after another.
@@ -1167,7 +1255,7 @@ export class Port {
     this.training += dt / TRAIN_TIME
     if (this.training < 1) return false
     this.training = 0
-    this.applicants.push(applicant(this.serial++))
+    this.applicants.push(applicant(this.serial++, JOB.homes * this.past('homes')))
     return true
   }
 
@@ -1198,7 +1286,10 @@ export class Port {
 
   score(onTime: boolean): void {
     this.streak = onTime ? this.streak + 1 : 0
-    this.reliability = this.reliability * 0.85 + (onTime ? 100 : 0) * 0.15
+    const before = this.reliability
+    this.reliability = before * 0.85 + (onTime ? 100 : 0) * 0.15
+    // Gardens make people think better of the port.
+    if (!onTime) this.reliability += (before - this.reliability) * JOB.gardens * this.past('gardens')
     if (onTime) this.stats.onTime++
     else this.stats.late++
   }
@@ -1206,11 +1297,11 @@ export class Port {
   toJSON(): PortSave {
     const { owned, reliability, levels, contracts, stats, yardImports, yardExports, training, cranes, blocks, streak } = this
     const { homes, first, last, workers, applicants, serial, sailings, yards, gangs, products, keels } = this
-    const { money, permits, stamps, rate, urgent } = this
+    const { money, permits, stamps, rate, urgent, city } = this
     return {
       owned, reliability, levels, contracts, stats, yardImports, yardExports, training, cranes, blocks, streak,
       homes, first, last, workers, applicants, serial, sailings, yards, gangs, products, keels,
-      money, permits, stamps, rate, urgent,
+      money, permits, stamps, rate, urgent, city,
     }
   }
 
@@ -1234,10 +1325,24 @@ export class Port {
       if (data[key] !== undefined) (this[key] as unknown) = data[key]
     }
     if (data.contracts) this.contracts = data.contracts.filter((id) => this.def.contracts.some((c) => c.id === id))
+    if (this.city) {
+      if (data.city) this.city = data.city
+      else if (data.levels && TOWN.some(({ id }) => data.levels![id])) this.rebuildTown()
+    }
     this.levels.stackHeight = Math.min(this.levels.stackHeight, this.maxLevel('stackHeight'))
     if (data.cranes) this.cranes = BERTH_X.map((_, berth) => data.cranes![berth] ?? 0)
     if (data.blocks) this.blocks = data.blocks.filter((block) => this.plots.includes(block))
     this.settle()
+  }
+
+  // A town from before this port had designs of its own. The steps themselves stay in the save, unused.
+  private rebuildTown(): void {
+    this.city = carryOver(this.levels)
+    for (const [id, kept] of Object.entries(GONE) as [TownId, number][]) {
+      for (let n = kept; n < this.levels[id]; n++) this.refunded += upgradeOf(id).cost(n) * (OPENING[n] ?? 1) * this.size
+    }
+    this.refunded = Math.round(this.refunded / 10) * 10
+    this.money += this.refunded
   }
 }
 
@@ -1328,7 +1433,7 @@ export class Game {
     const opening = FULL_PRICE.includes(id) ? 1 : OPENING[level] ?? 1
     return {
       // Gangs work the yards, whose customers pay the same in every harbour.
-      cash: Math.round((upgrade.cost(level) * opening * (id === 'gang' ? 1 : port.size)) / 10) * 10,
+      cash: Math.round((upgrade.cost(level) * opening * (id === 'gang' ? 1 : port.size) * port.thrift) / 10) * 10,
       permits: upgrade.permits?.(level) ?? 0,
       crews: upgrade.crew ? 1 : 0,
     }
@@ -1377,6 +1482,74 @@ export class Game {
     this.save()
   }
 
+  // What the next level of a part of the town costs, at a port whose town has designs of its own.
+  levelPrice(port: Port, kind: LevelKind): Price {
+    const { first, step } = LEVELS[kind]
+    return this.townPrice(port, first * step ** (port.city!.levels[kind] - 1))
+  }
+
+  // What a sight costs to build, or once it stands, to restore a stage further.
+  sightPrice(port: Port, id: SightId): Price {
+    const old = this.sightOf(port, id)
+    return this.townPrice(port, SIGHTS.find((one) => one.id === id)!.price * (old ? 1.5 * old.stage : 1))
+  }
+
+  catPrice(port: Port, id: string): Price {
+    return this.townPrice(port, catCost(id))
+  }
+
+  private townPrice(port: Port, sum: number): Price {
+    return { cash: Math.round((sum * port.size * port.thrift) / 10) * 10, permits: 0, crews: 0 }
+  }
+
+  private sightOf(port: Port, id: SightId): Thing | undefined {
+    return port.city?.things.find((one) => one.kind === 'sights' && one.style === id)
+  }
+
+  canLevel(port: Port, kind: LevelKind): boolean {
+    return port.city !== null && port.city.levels[kind] < LEVELS[kind].max && !this.lacks(this.levelPrice(port, kind), port).cash
+  }
+
+  canRaise(port: Port, id: SightId): boolean {
+    const { waits } = SIGHTS.find((one) => one.id === id)!
+    return port.city !== null && (this.sightOf(port, id)?.stage ?? 0) < SIGHT_STAGES && port.townRank >= waits
+      && !this.lacks(this.sightPrice(port, id), port).cash
+  }
+
+  canAdopt(port: Port, id: string): boolean {
+    return port.city !== null && !port.city.things.some((one) => one.kind === 'cats' && one.style === id)
+      && !this.lacks(this.catPrice(port, id), port).cash
+  }
+
+  // Takes a part of the town up a level. A new name for the town brings a permit. Returns false if it cannot be had.
+  level(port: Port, kind: LevelKind): boolean {
+    if (!this.canLevel(port, kind) || !this.pay(this.levelPrice(port, kind), port)) return false
+    const rank = port.townRank
+    port.city!.levels[kind]++
+    if (port.townRank > rank) port.permits++
+    this.save()
+    return true
+  }
+
+  // Builds a sight, or restores it a stage further.
+  raise(port: Port, id: SightId): boolean {
+    if (!this.canRaise(port, id) || !this.pay(this.sightPrice(port, id), port)) return false
+    const old = this.sightOf(port, id)
+    if (old) old.stage++
+    else port.city!.things.push(thing('sights', SIGHTS.findIndex((one) => one.id === id), id))
+    this.save()
+    return true
+  }
+
+  // Gives a stray a home. The cats take their spots in the order they came.
+  adopt(port: Port, id: string): boolean {
+    if (!this.canAdopt(port, id) || !this.pay(this.catPrice(port, id), port)) return false
+    const { things } = port.city!
+    things.push(thing('cats', things.filter(({ kind }) => kind === 'cats').length, id))
+    this.save()
+    return true
+  }
+
   // What the company pays to found a port: more for a bigger harbour, and more the more ports it has.
   portPrice(port: Port): number {
     const count = this.owned.length
@@ -1416,7 +1589,7 @@ export class Game {
   foundPrice(port: Port, industry: Works): Price {
     const berth = UPGRADES.find((u) => u.id === 'berth')!
     return {
-      cash: Math.round((this.berthPrice(port.levels.berth) * WORKS[industry].price) / 10) * 10,
+      cash: Math.round((this.berthPrice(port.levels.berth) * WORKS[industry].price * port.thrift) / 10) * 10,
       permits: berth.permits!(port.levels.berth) + WORKS[industry].permits, crews: 1,
     }
   }
@@ -1440,7 +1613,7 @@ export class Game {
 
   convertPrice(port: Port, berth: number, industry: Industry): Price {
     const share = industry === 'boxes' ? port.size : WORKS[industry].price
-    return { cash: Math.round((this.berthPrice(berth - 1) * share * CONVERT) / 10) * 10, permits: 0, crews: 0 }
+    return { cash: Math.round((this.berthPrice(berth - 1) * share * CONVERT * port.thrift) / 10) * 10, permits: 0, crews: 0 }
   }
 
   convert(port: Port, berth: number, industry: Industry): boolean {
@@ -1720,6 +1893,9 @@ export class Game {
           if (data[key] !== undefined) game.port[key] = data[key]
         }
         if (data.savedAt) game.absence((Date.now() - data.savedAt) / 1000)
+        for (const { def, refunded } of game.owned) {
+          if (refunded) game.awayNote += ` ${def.name} has a new town. $${refunded.toLocaleString()} came back for what is gone.`
+        }
       }
     } catch {
       localStorage.removeItem(SAVE_KEY)

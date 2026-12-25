@@ -94,7 +94,8 @@ export function hand(id: number): Worker {
 }
 
 // Someone looking for work. Each has one trade they are good at and are weaker at the rest.
-export function applicant(id: number): Worker {
+// `luck` is the chance that they are a star better at everything than they would have been.
+export function applicant(id: number, luck = 0): Worker {
   const roll = dice(id)
   const worker = hand(id)
   worker.name = named(roll)
@@ -102,5 +103,6 @@ export function applicant(id: number): Worker {
   for (const { id: trade } of TRADES) {
     worker.skill[trade] = trade === best ? (roll() < 0.55 ? SKILL.most : SKILL.usual) : roll() < 0.5 ? 1 : SKILL.usual
   }
+  if (roll() < luck) for (const { id: trade } of TRADES) worker.skill[trade] = Math.min(SKILL.most, worker.skill[trade] + 1)
   return worker
 }

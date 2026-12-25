@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "npm run build && electron .",
     "shot": "npm run build && HARBOR_SHOT=shot.png HARBOR_QUERY=${HARBOR_QUERY:-fresh=1} electron .",
+    "portraits": "HARBOR_PORTRAITS=1 vite build && electron electron/portraits.cjs",
     "test": "vitest run",
     "dist": "npm run build && electron-builder"
   },

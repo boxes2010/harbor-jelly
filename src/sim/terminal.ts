@@ -459,7 +459,7 @@ export class Terminal {
     if (!now && g.time < this.nextUrgent) return
     // The first look only sets the time of the first one.
     const again = now || this.nextUrgent > 0
-    this.nextUrgent = g.time + URGENT.gap[0] + this.roll() * (URGENT.gap[1] - URGENT.gap[0])
+    this.nextUrgent = g.time + (URGENT.gap[0] + this.roll() * (URGENT.gap[1] - URGENT.gap[0])) / port.errands
     if (!again || !port.levels.berth || port.reliability < URGENT.trust || port.urgent || this.urgent) return
     const sizes = SIZES.slice(0, 1 + port.levels.dredge).filter((size) => !this.tideBound.includes(size))
     const ship = sizes[Math.floor(this.roll() ** 0.7 * sizes.length)]
@@ -925,6 +925,7 @@ export class Terminal {
     }
     // Every machine goes at the pace of whoever works it, and one with nobody on it takes no new work.
     this.hands.clear()
+    const vigour = this.port.vigour(this.game.time)
     for (let berth = 0; berth < BERTH_X.length; berth++) {
       const drivers = this.port.crew('crane', berth)
       standing(berth).forEach((crane, k) => drivers[k] && this.hands.set(crane, drivers[k]))
@@ -934,13 +935,13 @@ export class Terminal {
     for (const crane of this.cranes) {
       const driver = this.hands.get(crane)
       crane.manned = driver !== undefined
-      crane.speed = (1 + 0.15 * levels.craneSpeed) * (driver ? pace(driver, 'crane') : 1)
+      crane.speed = (1 + 0.15 * levels.craneSpeed) * (driver ? pace(driver, 'crane') : 1) * vigour
       if (crane.restyle(driveTier)) this.appear(crane.group, false)
     }
     for (const carrier of this.carriers) {
       const driver = this.hands.get(carrier)
       carrier.manned = driver !== undefined
-      carrier.speed = 1.4 * (1 + 0.15 * levels.carrierSpeed) * (driver ? pace(driver, 'tractor') : 1)
+      carrier.speed = 1.4 * (1 + 0.15 * levels.carrierSpeed) * (driver ? pace(driver, 'tractor') : 1) * vigour
       if (carrier.restyle(tractorTier)) this.appear(carrier.group, false)
     }
     while (this.tugs.length < levels.tug) {
@@ -967,7 +968,7 @@ export class Terminal {
       const driver = this.port.crew('yard', block)[0]
       if (driver) this.hands.set(gantry, driver)
       else this.unworked.add(block)
-      gantry.speed = (1 + 0.2 * levels.yardCrane) * (driver ? pace(driver, 'yard') : 1)
+      gantry.speed = (1 + 0.2 * levels.yardCrane) * (driver ? pace(driver, 'yard') : 1) * vigour
       if (gantry.restyle(gantryTier)) this.appear(gantry.group, false)
     }
   }
@@ -1156,6 +1157,7 @@ export class Terminal {
 
   private paid(task: CraneTask, crane: Crane, color: number): void {
     const amount = task.ship.call!.fee * this.port.appeal * this.port.worthOf(color)
+      * (task.ship.call!.cargo === 'food' ? 1 + this.port.boost('atarazanas') : 1)
     const own = this.game.fleet.find((vessel) => vessel.id === task.ship.call!.own)
     if (own) own.earned += amount
     this.game.earn(amount, this.port)
@@ -1341,7 +1343,7 @@ export class Terminal {
         if (lifts) ship.raise = due ? 0 : LIFT.up
         if (!due && !this.held && (!lifts || ship.lift >= LIFT.up - 1e-3)) {
           const gang = port.crew('fitter', berth)
-          ship.progress += gang.reduce((sum, worker) => sum + pace(worker, 'fitter'), 0) * dt
+          ship.progress += gang.reduce((sum, worker) => sum + pace(worker, 'fitter'), 0) * port.vigour(this.game.time) * dt
           for (const worker of gang) port.credit(worker, dt)
           const stage = Math.min(3, Math.floor(ship.done * 4))
           if (work.built && stage > ship.stagesPaid) {
@@ -1373,7 +1375,7 @@ export class Terminal {
     this.jobs()
     for (let i = this.requests.length - 1; i >= 0; i--) if (g.time >= this.requests[i].until) this.requests.splice(i, 1)
     if (g.time >= this.nextAsk) {
-      this.nextAsk = g.time + ASKING.gap[0] + this.roll() * (ASKING.gap[1] - ASKING.gap[0])
+      this.nextAsk = g.time + (ASKING.gap[0] + this.roll() * (ASKING.gap[1] - ASKING.gap[0])) / port.callers
       if (this.requests.length < ASKING.most) this.ask()
     }
     if (this.urgent && g.time >= this.urgent.until) this.urgent = null
@@ -1434,7 +1436,8 @@ export class Terminal {
     this.tugs.forEach((tug, slot) => tug.update(dt, moving ? this.station(moving, slot) : null, passing, this.water))
     for (const ship of this.ships) {
       const tugs = ship === moving ? this.tugs.filter((tug) => tug.attending).length : 0
-      if (ship.update(dt, 1 + 0.25 * tugs) === 'gone') port.stats.ships++
+      const guided = port.boost('farola') > 1 && (ship.stage === 'arrive' || ship.stage === 'berth') ? 4 / 3 : 1
+      if (ship.update(dt, (1 + 0.25 * tugs) * guided) === 'gone') port.stats.ships++
     }
     // The dredger has the channel to itself. It sets off once the last ship under way has cleared it.
     if (this.dredger) {
@@ -1545,6 +1548,11 @@ export class Terminal {
     const used = (g.time - call.arrivedAt) / call.window
     const onTime = used <= 1
     const reward = this.port.reward(call.bonus, used)
+    const ovation = onTime && reward.sum > 0 ? this.port.ovation : 1
+    if (ovation > 1) {
+      reward.sum *= ovation
+      reward.note = `La Malagueta ×${ovation}`
+    }
     // A ship that came for work pays for it as she leaves: the whole price, or what the stage payments left.
     const fee = call.work ? Math.round(call.fee * (1 - ship.stagesPaid * STAGE_PAY) * this.port.appeal) : 0
     if (fee) g.earn(fee, this.port)
@@ -1583,10 +1591,14 @@ export class Terminal {
       const berth = this.ships.indexOf(ship)
       if (!WORKS[call.work.yard].booked) this.nextJob.set(berth, g.time + (call.work.built ? 25 : 40 + this.roll() * 60))
     }
-    this.port.score(onTime)
+    // A late ship that is let off leaves the port's good name, its run and its stamps as they were.
+    const pardoned = !onTime && this.port.pardon(g.time)
+    if (pardoned) this.port.stats.late++
+    else this.port.score(onTime)
     if (fee && !onTime) this.onPay(ship.deck, fee)
     const note = !call.urgent ? (onTime ? reward.note : '') : onTime ? `Rush ×${call.urgent.times}` : 'Stake lost'
-    this.onDeparture(ship.deck, won || (onTime ? reward.sum : -fine) + fee, onTime, this.port.stamp(onTime), note)
+    const permit = !pardoned && this.port.stamp(onTime)
+    this.onDeparture(ship.deck, won || (onTime ? reward.sum : -fine) + fee, onTime, permit, pardoned && !call.urgent ? 'Late, but forgiven' : note)
     ship.castOff()
   }
 
@@ -1755,7 +1767,7 @@ export class Terminal {
     // Customs can slow the gate, and so can the road: in the rush only some of the trucks get through.
     const slow = (g.time < port.gateSlowUntil ? 2 : 1) / (this.rush ? port.def.rules!.rush!.crawl : 1)
     this.gateClock += dt
-    if (!lanes || this.gateClock < (GATE_INTERVAL * slow) / clerks.reduce((sum, clerk) => sum + pace(clerk, 'gate'), 0)) return
+    if (!lanes || this.gateClock < (GATE_INTERVAL * slow) / port.vigour(g.time) / clerks.reduce((sum, clerk) => sum + pace(clerk, 'gate'), 0)) return
     if (this.trucks.filter((t) => t.active).length >= lanes * TRUCKS_PER_LANE) return
 
     let wanted = 0
