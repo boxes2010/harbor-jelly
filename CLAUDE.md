@@ -25,6 +25,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   `levels=max`, which opens them all as container berths) and `gangs=3` gives each that many gangs.
   `town=<n>` takes every place in the town that many steps, and `goods=<n>` every building in the goods yard.
   `fleet=2` gives the port on screen that many ships of its own, due in from sea one after another.
+  `rush` puts a rush job on offer (after any `ff`; it needs a second berth), and `rush=1` takes it on.
 - `HARBOR_SHOT_AT=<ms>` moves the screenshot time, `HARBOR_WIDTH=<px>` narrows the window, `HARBOR_HEIGHT=<px>`
   makes it taller.
 - `HARBOR_POINT="x,y"` moves a real pointer there after 5 s, `HARBOR_CLICK="x,y"` clicks there and
@@ -84,6 +85,20 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   that cranes handle slowly. A port has more lines on offer than it has room for, on purpose: which to sign, and
   how often each sails (`Port.sailings`), is the player's choice. Ships off the timetable also ask to call
   (`Terminal.requests`); they wait a couple of minutes for an answer.
+- Rush jobs (`URGENT` in `terminal.ts`, `urgent` in the code) are the port's high stakes. Every six to eleven minutes a
+  ship offers 3 to 5 times what as many boxes have lately brought in here (`Terminal.perBox`), all of it paid as she
+  leaves in time, and the better the pay the tighter the time. The player puts up half as much again as she pays
+  (`Game.wager`), which comes back with the pay or is lost (`Game.settleUp`). Staking it beforehand is what keeps a
+  loss from ever putting a port in debt. The stake is all that is at risk: ships waiting behind her are given the
+  time back, because without that the broken run of ships on time cost a busy port more than the job paid. She goes
+  to the head of the queue and takes any clear berth. Only the player can take one on, one at a time, at a port with
+  a second berth and `URGENT.trust` reliability; none is offered that a typhoon or the tide would spoil, and no
+  event starts while one is under way. Closing the game never loses one: she comes in again with her whole time to
+  run. Her pay is kept out of `Port.rate` (`Port.regauge`), or one job would be paid for all over again as time away.
+  `Terminal.reckon` tells the player how long she would take. Measured over three simulated hours at each of five
+  kinds of port: taken blindly about 7 in 10 are done in time, and about 19 in 20 by a player who heeds the
+  estimate, whose takings rise by half at a young port, by a fifth at a full one, and hardly at all at one already
+  too busy for its gate. Measure again before changing the terms.
 - A stretch of quay is a yard, and a yard does one thing at a time (`Port.yards`): it is a container berth, or
   one of the `WORKS` in `game.ts`: a shipyard, a repair dock, a naval base or a ferry terminal. The first berth
   is always a container berth. Other yards have gangs (`Port.gangs`, the `fitter` trade) instead of cranes, and
@@ -185,7 +200,7 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   `vehicles.ts` (tractors, trucks, gate booth, docker, tug), `vessels.ts` (the craft that come to the other
   yards, and what stands on each of those yards), `town.ts` (the town for each look, made once as `lot`s that
   `Town.grow` joins up as far as the port's levels go), `goods.ts` (the goods yard, put up by the same `Town`), `landmarks.ts` (what the
-  famous harbours are known by), `signals.ts` (the storm mast and the tide pole), `smoke.ts`.
+  famous harbours are known by), `signals.ts` (the storm mast, the tide pole and the flags of a rush job), `smoke.ts`.
   Each builder makes its model once, runs it through `fuse()` in `src/kit.ts` and hands out clones, so detail
   costs a few draw calls. Anything that moves on its own (boom, trolley, radar, windmill sails) is a separate part.
 - Sizes the simulation depends on are exported next to the model (`QUAY_CRANE`, `YARD_CRANE`, `bayXs`). A ship's

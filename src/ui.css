@@ -360,6 +360,22 @@ svg { display: block; width: 100%; height: 100%; }
 .deal.ask .fuse { flex: 1; height: 5px; margin: 0 2px 3px 0; }
 .nobody { width: 34px; height: 34px; margin: 0 13px; color: color-mix(in srgb, var(--c-ink) 14%, transparent); }
 
+/* A rush job: what it pays over the usual stands where a ship's cargo does. */
+.deal.rush { width: 196px; box-shadow: inset 0 0 0 2px var(--c-orange); }
+.deal.rush .times { flex: none; font: 900 21px/1 var(--font); color: var(--c-orange); }
+.deal.rush .figs { gap: 8px; }
+.deal.rush .sum { margin-left: auto; }
+.deal.rush .act { align-items: center; }
+.deal.rush .act .btn { margin-left: 0; flex: none; }
+.deal.rush .act .buy { width: auto; padding: 0 9px; }
+.deal.rush .fuse { flex: 1; height: 5px; margin: 0 2px 3px 0; }
+.deal.rush[data-state='active'] .fuse i { background: var(--c-green); }
+.deal.rush[data-fit='tight'] .limit, .deal.rush[data-fit='over'] .limit { color: var(--c-signalRed); }
+.norush { filter: saturate(0); opacity: 0.3; }
+#rush { gap: 6px; padding: 0 11px 0 8px; border: 0; box-shadow: 0 0 0 2px var(--c-orange), 0 4px 10px var(--shade); }
+#rush small { font: 800 10.5px/1 var(--font); font-variant-numeric: tabular-nums; color: var(--c-inkSoft); }
+#rush.bump { animation: bump 0.28s; }
+
 /* Crew. On the left whoever is picked out: grade by the colour of the hat, a skill in each trade, time served
    towards the next grade, pay, and what can be done. On the right everyone at their posts. */
 .who {
@@ -588,6 +604,8 @@ svg { display: block; width: 100%; height: 100%; }
   .chip { padding: 0 9px; gap: 6px; }
   .chip .cap { display: none; }
   #local .cap { display: block; }
+  /* A rush job needs the room that the little map takes. */
+  #rush:not([hidden]) ~ #view .map { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

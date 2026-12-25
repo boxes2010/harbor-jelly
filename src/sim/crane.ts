@@ -157,7 +157,8 @@ export class Crane {
         this.tz = top.z
         if (!this.hoist(top.y + GRIP)) return false
         const box = this.pool.get(ship.takeImport(col))
-        box.userData.cargo = ship.call!.cargo
+        // What comes on a rush job is wanted at once: trucks are sent for it as they are for chilled food.
+        box.userData.cargo = ship.call!.urgent ? 'food' : ship.call!.cargo
         this.grab(box)
         return true
       },

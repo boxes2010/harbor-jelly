@@ -7,7 +7,7 @@ import { GRADES, PAY, SKILL, pace, wage } from '../src/sim/crew'
 import { reseed } from '../src/sim/random'
 import * as THREE from 'three/webgpu'
 import { BERTH_X } from '../src/sim/layout'
-import { ROOM_TO_GROW } from '../src/sim/terminal'
+import { ROOM_TO_GROW, URGENT } from '../src/sim/terminal'
 import { blockCenter } from '../src/sim/yard'
 import { maxOut, onTimeShare, sim } from './harness'
 import { Vehicle } from '../src/sim/vehicles'
@@ -724,6 +724,106 @@ test('a ship that asks to call is let in, served and paid for', () => {
   expect(asking.length).toBeGreaterThan(0)
   run(160)
   expect(terminal.requests.some((request) => request.id === asking[0])).toBe(false)
+})
+
+// A port with a second berth and cash in hand, and a rush job on offer.
+const hurried = (prepare: (port: Port) => void = () => {}) => {
+  const made = sim((g) => {
+    Object.assign(g.ports[0].levels, { berth: 1, crane: 3, carrier: 8, gate: 1, yardBlock: 2 })
+    g.money = 1e5
+    prepare(g.ports[0])
+  })
+  made.run(200)
+  made.terminal.summonUrgent()
+  return made
+}
+
+test('a rush job done in time gives the stake back and pays, and nothing by the box', () => {
+  const { game, port, terminal, run } = hurried()
+  const { call } = terminal.urgent!
+  const { times, pay, stake } = call.urgent!
+  expect(times).toBeGreaterThanOrEqual(3)
+  expect(times).toBeLessThanOrEqual(5)
+  expect(stake).toBeGreaterThan(pay)
+  // She goes ahead of whoever is waiting, and her stake leaves the purse at once.
+  terminal.enqueue({ ...call, urgent: undefined, name: 'WAITING', arrivedAt: game.time })
+  const { money } = port
+  expect(terminal.hurryIn()).toBe(true)
+  expect(port.money).toBe(money - stake)
+  expect(terminal.queue[0].urgent).toBeDefined()
+  expect(terminal.urgent).toBeNull()
+  expect(terminal.hurryIn()).toBe(false)
+  // However long she really takes, here she has the time.
+  terminal.queue[0].window = 1e4
+
+  let told = ''
+  let sum = 0
+  terminal.onDeparture = (_at, bonus, _onTime, _permit, note) => {
+    if (!note.startsWith('Rush') && note !== 'Stake lost') return
+    told = note
+    sum = bonus
+  }
+  const { rate } = port
+  const before = { boxes: port.stats.boxes, earned: port.stats.earned }
+  const other: number[] = []
+  terminal.onPay = (_at, amount) => other.push(amount)
+  let landed = 0
+  for (let k = 0; k < 900 && !told; k++) run(1, () => (landed = Math.max(landed, terminal.dash?.landed ?? 0)))
+  expect(told).toBe(`Rush ×${times}`)
+  expect(sum).toBe(pay)
+  expect(landed).toBe(call.unload)
+  expect(port.urgent).toBeNull()
+  expect(other).not.toContain(0)
+  expect(port.stats.boxes - before.boxes).toBeGreaterThanOrEqual(call.unload)
+  expect(port.stats.earned - before.earned).toBeGreaterThanOrEqual(pay)
+  // One big payment must not be taken for a pace of earning, which time away is paid by.
+  run(30)
+  expect(port.rate).toBeLessThan(rate + pay / 60)
+})
+
+test('a rush job done late loses the stake and no more, and the ships behind her are not held to blame', () => {
+  const { port, terminal, run } = hurried()
+  const { stake } = terminal.urgent!.call.urgent!
+  terminal.hurryIn()
+  terminal.queue[0].window = 1
+  // A ship waiting behind her is given back the time.
+  terminal.enqueue({ ...terminal.queue[0], urgent: undefined, name: 'BEHIND', window: 400, arrivedAt: 200 })
+  const behind = terminal.queue[1]
+  let sum = 0
+  terminal.onDeparture = (_at, bonus, _onTime, _permit, note) => {
+    if (note === 'Stake lost') sum = bonus
+  }
+  run(5)
+  if (terminal.queue.includes(behind)) expect(behind.arrivedAt).toBeCloseTo(205, 0)
+  for (let k = 0; k < 900 && !sum; k++) run(1)
+  expect(sum).toBe(-stake)
+  expect(port.urgent).toBeNull()
+  expect(port.money).toBeGreaterThan(0)
+})
+
+test('a rush job wants a second berth, a good name and the cash to put up', () => {
+  expect(hurried((port) => (port.levels.berth = 0)).terminal.urgent).toBeNull()
+  expect(hurried((port) => (port.reliability = 30)).terminal.urgent).toBeNull()
+  const { port, terminal, run } = hurried()
+  port.money = 1
+  expect(terminal.hurryIn()).toBe(false)
+  expect(port.urgent).toBeNull()
+  // Nobody has to answer: she goes elsewhere, and it costs nothing.
+  run(URGENT.stands + 5)
+  expect(terminal.urgent).toBeNull()
+})
+
+test('a rush job under way when the game is closed starts over, with her stake still good', () => {
+  const { port, terminal, run } = hurried()
+  terminal.hurryIn()
+  const { call } = terminal.dash!
+  run(60)
+  const saved = JSON.parse(JSON.stringify(port))
+  const again = sim((g) => g.ports[0].restore(saved))
+  const { dash } = again.terminal
+  expect(dash!.call.urgent).toEqual(call.urgent)
+  expect(dash!.left).toBe(call.window)
+  expect(again.port.money).toBe(port.money)
 })
 
 // A game with money and permits to spare, and someone always asking for work.

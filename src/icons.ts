@@ -238,6 +238,11 @@ export const PLUS = svg(
 export const MINUS = svg(
   `<path d="M2.6 6h6.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`, 12)
 // A ship seen from the side, for counting sailings.
+// A stopwatch, for a rush job and the time it allows.
+export const WATCH = svg(
+  rect(6.4, 0.8, 3.2, 2.4, 0.8, 'ink') + rect(11.6, 2.6, 2.6, 2, 0.8, 'ink', 'transform="rotate(42 12.9 3.6)"')
+  + `<circle cx="8" cy="9.2" r="5.9" ${fill('tile')} stroke="var(--c-orange)" stroke-width="2"/>` + line('M8 5.9v3.5l2 1.4', 'ink', 1.5), 16)
+
 export const SHIP = svg(
   `<path d="M1 7h14l-1.6 4.2q-.4 1-1.5 1H4q-1.1 0-1.5-1z" fill="currentColor"/>`
   + `<rect x="3" y="3.4" width="3.4" height="3.6" rx=".8" fill="currentColor"/><rect x="7.4" y="4.6" width="5" height="2.4" rx=".6" fill="currentColor"/>`, 16)

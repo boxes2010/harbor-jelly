@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu'
 import { BLOCK, BOX, BOX_GEO, LIVERIES, QUAY_TOP, cyl, smooth, stretch } from '../kit'
 import { bayXs, rigFor, shipBody } from '../models/ships'
+import { hurryFlags } from '../models/signals'
 import { LIFT, VESSELS, vesselBody, type Size } from '../models/vessels'
 import { C, FINISH } from '../style'
 import type { Water } from '../water'
@@ -26,6 +27,17 @@ export interface Call {
   work?: Work
   // Set for one of the player's own ships: her number in the fleet.
   own?: number
+  // Set for a rush job.
+  urgent?: Urgent
+}
+
+// The terms of a rush job: how many times an ordinary ship's money it pays, what that comes to if she is away in
+// time, the cash put up for it, which is lost if she is late, and what she carries.
+export interface Urgent {
+  times: number
+  pay: number
+  stake: number
+  what: string
 }
 
 export interface Work {
@@ -170,6 +182,8 @@ export class Ship {
     line.visible = false
     return line
   })
+  // Flown on a rush job. Made the first time one comes here.
+  private flags: THREE.Group | null = null
   private clock = 0
   private pose = { x: OFF_WEST, z: LANE_Z }
   private last = new THREE.Vector3()
@@ -294,6 +308,11 @@ export class Ship {
     this.form = call.work && !call.work.own ? this.craft(call.work.vessel) : this.forms[call.ship]
     this.form.group.visible = true
     this.form.dress(call.name, call.hull)
+    if (call.urgent && !this.flags) this.group.add((this.flags = hurryFlags()))
+    if (this.flags) {
+      this.flags.visible = call.urgent !== undefined
+      this.flags.position.set(this.spec.length / 2 - 0.2, DECK, this.spec.beam * 0.2)
+    }
     const { bays, rows, tiers } = this.spec
     this.cols = Array.from({ length: bays * rows }, () => ({ through: 0, imports: 0, exports: 0 }))
     let left = Math.min(call.unload, bays * rows * tiers)
@@ -306,8 +325,8 @@ export class Ship {
     }
     let room = 0
     for (const c of this.cols) {
-      // The player's own ship carries nothing for anyone else.
-      c.through = call.own !== undefined ? 0 : Math.floor(random() * (tiers - c.imports + 1))
+      // The player's own ship carries nothing for anyone else, and nor does one on a rush job.
+      c.through = call.own !== undefined || call.urgent ? 0 : Math.floor(random() * (tiers - c.imports + 1))
       room += tiers - c.through
     }
     this.loadTarget = Math.min(call.load, room)

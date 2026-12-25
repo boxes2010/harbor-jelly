@@ -146,6 +146,9 @@ The interface is part of the toy: enamel pieces and painted tokens, not app chro
   blue leading hand, white foreman) over three pips for their skill at the post they hold. A dashed tile is
   someone asking for work or a post with nobody on it; a gold arrow means ready for promotion.
 - **A ship is her side plate**, as long as her class, with what she carries as a small picture beside it.
+- **A rush job is `orange`**: its spine, the rim of its card and of its chip, and the stopwatch. The chip is in the
+  status row only while there is one, first as the offer and then as the time left. The ship herself flies three
+  signal flags at the bow, and no other ship does.
 - **Motion** only answers an action or a real event (a payment, a ship leaving, a purchase). The one standing
   exception is the pulsing spine of the slowest link.
 - **Pointing at the world.** Whatever can be clicked shows its name beside the pointer and gets the blueprint

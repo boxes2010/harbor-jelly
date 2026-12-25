@@ -2,6 +2,7 @@ import { PLAIN } from '../kit'
 import { C } from '../style'
 import { GRADES, PAY, WAGE, applicant, hand, promotable, samePost, wage, type Post, type Trade, type Worker } from './crew'
 import { BERTH_X, CLASSES, type ClassId } from './layout'
+import type { Call } from './ship'
 import { UNLOCK_ORDER, YARD } from './yard'
 
 const SAVE_KEY = 'harbor-jelly-save-v2'
@@ -667,6 +668,7 @@ interface PortSave {
   training: number
   cranes: number[]
   blocks: number[]
+  urgent: Call | null
 }
 
 // One terminal the player owns or can buy: what is built there, who calls, and how it has done.
@@ -721,6 +723,9 @@ export class Port {
   first: number | null = null
   // How each line's last ship did: the share of her window she used, and what she paid on leaving.
   last: Record<string, { used: number; paid: number }> = {}
+  // The rush job taken on and not yet done. It is saved, so that a game closed half-way loses nobody their stake:
+  // she comes in again with her whole time still to run.
+  urgent: Call | null = null
   holdUntil = 0
   stormUntil = 0
   gateSlowUntil = 0
@@ -797,7 +802,7 @@ export class Port {
     this.earnedMark = earned
   }
 
-  // Money that did not come from trade has come in: it must not be taken for a pace of earning.
+  // Money that is no part of steady trade has come in or gone out: it must not be taken for a pace of earning.
   regauge(): void {
     this.earnedMark = null
   }
@@ -1201,11 +1206,11 @@ export class Port {
   toJSON(): PortSave {
     const { owned, reliability, levels, contracts, stats, yardImports, yardExports, training, cranes, blocks, streak } = this
     const { homes, first, last, workers, applicants, serial, sailings, yards, gangs, products, keels } = this
-    const { money, permits, stamps, rate } = this
+    const { money, permits, stamps, rate, urgent } = this
     return {
       owned, reliability, levels, contracts, stats, yardImports, yardExports, training, cranes, blocks, streak,
       homes, first, last, workers, applicants, serial, sailings, yards, gangs, products, keels,
-      money, permits, stamps, rate,
+      money, permits, stamps, rate, urgent,
     }
   }
 
@@ -1214,7 +1219,7 @@ export class Port {
     Object.assign(this.stats, data.stats)
     const kept = [
       'owned', 'reliability', 'yardImports', 'yardExports', 'training', 'streak', 'homes', 'first', 'last',
-      'workers', 'applicants', 'sailings', 'products', 'keels', 'money', 'permits', 'stamps', 'rate',
+      'workers', 'applicants', 'sailings', 'products', 'keels', 'money', 'permits', 'stamps', 'rate', 'urgent',
     ] as const
     if (data.yards) this.yards = BERTH_X.map((_, berth) => data.yards![berth] ?? 'boxes')
     if (data.gangs) this.gangs = BERTH_X.map((_, berth) => data.gangs![berth] ?? 0)
@@ -1586,6 +1591,29 @@ export class Game {
     port.money += amount - share
     port.stats.earned += amount
     port.stats.share += share
+  }
+
+  // Puts up the stake for a rush job. Returns false if the port has not the cash for it. God mode stakes nothing,
+  // so nothing comes back.
+  wager(port: Port, call: Call): boolean {
+    const terms = call.urgent!
+    if (!this.pay({ cash: terms.stake, permits: 0, crews: 0 }, port)) return false
+    port.urgent = { ...call, urgent: { ...terms, stake: this.god ? 0 : terms.stake } }
+    this.save()
+    return true
+  }
+
+  // A rush job is over. The stake comes back with the pay on top, or is lost. Returns what was won or lost.
+  settleUp(port: Port, call: Call, onTime: boolean): number {
+    const { pay, stake } = call.urgent!
+    const sum = onTime ? pay : -stake
+    port.money += stake
+    this.earn(sum, port)
+    port.regauge()
+    port.urgent = null
+    if (onTime) port.stats.best = Math.max(port.stats.best, pay)
+    this.save()
+    return sum
   }
 
   // Keeps a line's ships for one berth, or with null lets them take any.

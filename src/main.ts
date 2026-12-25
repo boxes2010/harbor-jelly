@@ -158,7 +158,7 @@ function open(port: Port): World {
     // A permit is news wherever it was earned; the rest is only shown for the port on screen.
     if (permit && fx.enabled) ui.granted()
     if (!onScreen()) return
-    if (!onTime) return fx.late(at, Math.max(0, -bonus))
+    if (!onTime) return fx.late(at, Math.max(0, -bonus), note || undefined)
     // One of the player's own ships earns her freight box by box and no bonus on leaving.
     if (bonus > 0) fx.earn(at, bonus, note)
     fx.stamp(at, document.getElementById('permits')!, () => ui.stamped())
@@ -380,6 +380,13 @@ if (fastForward) {
     waiting: terminal.waiting, hint: terminal.hint(), rate: Math.round(port.rate * 60), company: Math.round(game.company),
     lost: Object.fromEntries(Object.entries(terminal.lost).map(([k, v]) => [k, Math.round(v)])),
   }))
+}
+
+// ?rush has a rush job on offer from the start, and ?rush=1 takes it on.
+if (params.has('rush')) {
+  const { terminal } = worldOf(game.port)
+  terminal.summonUrgent()
+  if (params.get('rush')) terminal.hurryIn()
 }
 
 // Changing port: a sheet of paper slides across, and the diorama underneath is swapped while it covers the view.

@@ -55,7 +55,9 @@ export class Events {
       return
     }
     if (now < this.nextAt || this.game.quiet) return
-    const sites = this.sites()
+    // Nothing else is asked of a port in the middle of a rush job: a walkout then would cost the player their stake.
+    const sites = this.sites().filter(({ port }) => !port.urgent)
+    if (!sites.length) return
     const site = sites[Math.floor(random() * sites.length)]
     const makers = [this.storm, this.charter, this.wages, this.customs, this.hearing]
     this.current = makers[Math.floor(random() * makers.length)].call(this, site)

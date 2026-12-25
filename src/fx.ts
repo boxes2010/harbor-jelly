@@ -136,11 +136,11 @@ export class Fx {
     for (let i = 0; i < 3; i++) this.fly(from, this.screen(at), -24, i * 70, () => {})
   }
 
-  // A ship that left too late: no coins, just the verdict.
-  late(at: THREE.Vector3, fine = 0): void {
+  // A ship that left too late: no coins, just the verdict, and what it cost.
+  late(at: THREE.Vector3, fine = 0, what = 'Fined'): void {
     if (!this.enabled) return
     const from = this.screen(at)
-    this.label(from.x, from.y - 6, 'late', `Late<small>${fine ? `Fined ${dollars(fine)}` : 'No bonus'}</small>`)
+    this.label(from.x, from.y - 6, 'late', `Late<small>${fine ? `${what} ${dollars(fine)}` : 'No bonus'}</small>`)
   }
 
   // Money spent: coins leave the counter for the button that was pressed.

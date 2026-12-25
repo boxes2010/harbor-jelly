@@ -30,6 +30,16 @@ export function stormMast(): { group: THREE.Group; shapes: THREE.Object3D } {
   return { group, shapes }
 }
 
+// The hoist a ship on a rush job flies at her bow: a staff with three signal flags, so that she is known at a glance
+// among the others. Low enough to stay clear of the status bar over the strip.
+export function hurryFlags(): THREE.Group {
+  const g = new THREE.Group()
+  g.add(cyl(0.006, 0.009, 0.44, C.white, 0, 0.22, 0, 8), ball(0.015, C.signalYellow, 0, 0.447, 0))
+  const flags = [C.signalRed, C.signalYellow, C.signalBlue]
+  flags.forEach((color, k) => g.add(chip(0.19, 0.086, 0.014, color, -0.102, 0.385 - k * 0.1, 0)))
+  return fuse(g)
+}
+
 // A tide pole in the water off the quay: the bands show how the water stands, and the lamp on top whether
 // the deepest ships may move, green, or must wait for the flood, red.
 export function tidePole(): { group: THREE.Group; open: THREE.Object3D; shut: THREE.Object3D } {

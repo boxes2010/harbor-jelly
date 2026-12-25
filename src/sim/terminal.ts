@@ -37,6 +37,20 @@ const TRAMPS = ['WANDERER', 'OSPREY', 'DRIFTWOOD', 'CORMORANT', 'SALTWIND', 'LOD
 const TRAMP_HULLS = [C.berry, C.navy, C.tealDeep, C.maroon, C.iron]
 // How many boxes a ship of each size brings when she comes off the timetable, least and most.
 const TRAMP_LOAD: Record<ClassId, [number, number]> = { feeder: [6, 14], panamax: [20, 40], neo: [40, 70] }
+// Rush jobs: a ship with boxes to be landed by the hour, for a port with a second berth. She pays nothing by the box:
+// all of it comes as she leaves in time, `times` over what as many boxes have lately been bringing in here, and the
+// port puts up a stake for it, `stake` times that sum, which is lost if she is late. The better the pay, the tighter
+// the time: a start, and so long for every box.
+export const URGENT = {
+  gap: [360, 660], stands: 180, stake: 1.5, trust: 60,
+  terms: [{ times: 3, base: 110, perBox: 4 }, { times: 4, base: 90, perBox: 3.2 }, { times: 5, base: 70, perBox: 2.6 }],
+}
+const RUNNERS = ['SWIFTSURE', 'MERCURY', 'HOTSPUR', 'COMET', 'GREYHOUND', 'KESTREL', 'FIREFLY', 'ARROW']
+const ERRANDS: Record<CargoId, string[]> = {
+  goods: ['stage lights for a concert tonight', 'costumes for a carnival', 'blankets for a flooded town', 'fireworks for the harbour fair'],
+  food: ['flowers for a wedding', 'ice cream for a heatwave', 'lobsters for a banquet', 'strawberries for the tennis'],
+  machines: ['pumps for a flooded town', 'a big wheel for the harbour fair', 'a mirror for a new telescope', 'generators for a hospital'],
+}
 const GATE_INTERVAL = 12
 // The road to the far end of the yard is long: a lane keeps this many trucks on it at once.
 const TRUCKS_PER_LANE = 5
@@ -144,6 +158,8 @@ export class Terminal {
   readonly queue: Call[] = []
   // Ships off the timetable asking for a berth.
   readonly requests: Request[] = []
+  // A rush job on offer.
+  urgent: Request | null = null
   // Seconds lost to each cause, fading over a couple of minutes.
   readonly lost = { tractors: 0, yard: 0, yardCranes: 0, exports: 0, channel: 0, queue: 0, working: 0, home: 0, tide: 0 }
   // Every box that has crossed the quay or the gate, in each direction.
@@ -176,6 +192,7 @@ export class Terminal {
   private unworked = new Set<number>()
   private nextAsk = 0
   private asked = 0
+  private nextUrgent = 0
   private luck = 0
   // This harbour's own weather and water: when the next typhoon strikes, until when it blows, and the signal
   // mast and tide pole that show how things stand.
@@ -202,6 +219,8 @@ export class Terminal {
   // Berth-seconds used and boxes moved lately, both fading, so their ratio is the going pace per box.
   private berthTime = 0
   private moved = 0
+  // What those boxes brought in, fees and bonuses together.
+  private grossed = 0
   private gantries = new Map<number, Gantry>()
   private pool = new BoxPool()
   private nextCall = new Map<string, number>()
@@ -241,6 +260,8 @@ export class Terminal {
     }
     this.luck = (game.ports.indexOf(port) + 1) * 7919
     this.nextAsk = ASKING.gap[1]
+    // A rush job the game was closed on starts over, with her whole time to run.
+    if (port.urgent) this.queue.push({ ...port.urgent, arrivedAt: game.time })
     const rules = port.def.rules
     if (rules?.typhoon) {
       const [least, most] = rules.typhoon.every
@@ -420,6 +441,89 @@ export class Terminal {
     const [{ call }] = this.requests.splice(i, 1)
     this.queue.push({ ...call, arrivedAt: this.game.time })
     return true
+  }
+
+  // What a box has been bringing in lately, with its share of the bonuses. Until enough have crossed the quay to
+  // tell, what a ship off the timetable would pay.
+  private get perBox(): number {
+    const { port } = this
+    return this.moved > 10 ? this.grossed / this.moved
+      : port.def.contracts[0].fee * SPOT.premium * (port.worth + SPOT.bonus) * port.appeal
+  }
+
+  // A rush job comes up, if the port can take one on: never two at once, nor one that a typhoon or the tide would spoil.
+  private hurry(now = false): void {
+    const { game: g, port } = this
+    if (!now && g.time < this.nextUrgent) return
+    // The first look only sets the time of the first one.
+    const again = now || this.nextUrgent > 0
+    this.nextUrgent = g.time + URGENT.gap[0] + this.roll() * (URGENT.gap[1] - URGENT.gap[0])
+    if (!again || !port.levels.berth || port.reliability < URGENT.trust || port.urgent || this.urgent) return
+    const sizes = SIZES.slice(0, 1 + port.levels.dredge).filter((size) => !this.tideBound.includes(size))
+    const ship = sizes[Math.floor(this.roll() ** 0.7 * sizes.length)]
+    const cargo = (Object.keys(CARGO) as CargoId[])[Math.floor(this.roll() * 3)]
+    const [least, most] = TRAMP_LOAD[ship]
+    const unload = Math.round(least + this.roll() * (most - least))
+    const { times, base, perBox } = URGENT.terms[Math.floor(this.roll() * URGENT.terms.length)]
+    const window = Math.round((base + perBox * unload) / 5) * 5
+    if (g.time + URGENT.stands + window > this.nextBlow) return
+    const pay = Math.round((unload * this.perBox * times) / 10) * 10
+    this.urgent = {
+      id: ++this.asked,
+      until: g.time + URGENT.stands,
+      call: {
+        name: RUNNERS[Math.floor(this.roll() * RUNNERS.length)], ship, cargo, unload, load: 0, fee: 0, bonus: 0, window,
+        hull: TRAMP_HULLS[Math.floor(this.roll() * TRAMP_HULLS.length)], arrivedAt: g.time, contract: null,
+        urgent: {
+          times, pay, stake: Math.round((pay * URGENT.stake) / 10) * 10,
+          what: ERRANDS[cargo][Math.floor(this.roll() * ERRANDS[cargo].length)],
+        },
+      },
+    }
+  }
+
+  waveOff(): void {
+    this.urgent = null
+  }
+
+  // Takes the rush job on offer. The stake is paid, her time starts, and she goes ahead of every ship waiting.
+  hurryIn(): boolean {
+    if (!this.urgent || this.port.urgent || !this.game.wager(this.port, this.urgent.call)) return false
+    this.port.urgent!.arrivedAt = this.game.time
+    this.queue.unshift({ ...this.port.urgent! })
+    this.urgent = null
+    return true
+  }
+
+  // The rush job under way: the seconds she has left, and how many of her boxes are ashore. Null with none.
+  get dash(): { call: Call; left: number; landed: number } | null {
+    const ship = this.ships.find((s) => s.stage !== 'away' && s.call?.urgent)
+    const call = ship?.call ?? this.queue.find((c) => c.urgent)
+    if (!call || !this.port.urgent) return null
+    return { call, left: Math.max(0, call.arrivedAt + call.window - this.game.time), landed: ship?.unloaded ?? 0 }
+  }
+
+  // Brings a rush job up now, for looking at it.
+  summonUrgent(): void {
+    this.hurry(true)
+  }
+
+  // How long a ship would take from now until she lets go of the quay, at the pace ships have been going lately:
+  // the wait for the berth that is clear first, and then her own boxes.
+  reckon(call: Call): number {
+    const { port } = this
+    const pace = this.moved > 10 ? this.berthTime / this.moved : UNKNOWN_PACE
+    const quays = port.quays
+    const team = quays.reduce((sum, berth) => sum + port.cranes[berth], 0) / quays.length
+    const each = (berth: number) => (pace * team) / Math.max(1, port.cranes[berth])
+    const waits = quays.map((berth) => {
+      const ship = this.ships[berth]
+      const left = ship.stage === 'away' ? 0 : ship.stage === 'depart' || ship.stage === 'cast' ? 15
+        : 20 + (ship.importsLeft + ship.loadTarget - ship.loaded) * each(berth)
+      return { left, own: 40 + 0.5 * (call.unload + call.load) * each(berth) }
+    })
+    const next = waits.sort((a, b) => a.left - b.left || a.own - b.own)[0]
+    return next.left + next.own
   }
 
   // Whether a ship asking to call could be turned round inside her deadline at the pace ships have been
@@ -1060,9 +1164,10 @@ export class Terminal {
     this.game.earn(amount, this.port)
     this.port.stats.boxes++
     this.moved++
+    this.grossed += amount
     if (task.kind === 'unload') this.flow.landed++
     else this.flow.shipped++
-    this.onPay(crane.hook, amount)
+    if (amount) this.onPay(crane.hook, amount)
   }
 
   // Records what is in the yard, so a saved port reopens about as full as it was left.
@@ -1142,10 +1247,14 @@ export class Terminal {
     const slow = Math.exp(-dt / PACE_FADE)
     this.berthTime = this.berthTime * slow + occupied * dt
     this.moved *= slow
+    this.grossed *= slow
 
     const fade = Math.exp(-dt / FADE)
     for (const key of Object.keys(this.lost) as (keyof typeof this.lost)[]) this.lost[key] *= fade
     this.lost.queue += this.queue.length * dt
+    // Ships kept waiting while a rush job is in are given the time back: the stake is all that rides on it, and not
+    // the run of ships on time as well.
+    if (this.port.urgent) for (const call of this.queue) if (!call.urgent) call.arrivedAt += dt
     for (const gantry of this.gantries.values()) this.lost.yardCranes += Math.max(0, gantry.pending - 1) * dt
   }
 
@@ -1270,6 +1379,8 @@ export class Terminal {
       this.nextAsk = g.time + ASKING.gap[0] + this.roll() * (ASKING.gap[1] - ASKING.gap[0])
       if (this.requests.length < ASKING.most) this.ask()
     }
+    if (this.urgent && g.time >= this.urgent.until) this.urgent = null
+    this.hurry()
     // The player's own ships come in when their passage is done, and wait at sea if there is no room offshore.
     for (const vessel of g.fleet) {
       if (vessel.at !== port.def.id || vessel.calling || g.time < vessel.due || this.queue.length >= MAX_QUEUE) continue
@@ -1383,6 +1494,11 @@ export class Terminal {
         if (berth !== undefined) return { call, berth }
         continue
       }
+      // A rush job takes the clear berth with the most cranes, whoever it is kept for.
+      if (this.queue[call].urgent) {
+        if (free.length) return { call, berth: [...free].sort((a, b) => port.cranes[b] - port.cranes[a])[0] }
+        continue
+      }
       const home = homes[call]
       if (home !== null) {
         if (free.includes(home)) return { call, berth: home }
@@ -1437,11 +1553,13 @@ export class Terminal {
     if (fee) g.earn(fee, this.port)
     if (onTime) {
       g.earn(reward.sum, this.port)
+      if (!call.work) this.grossed += reward.sum
       this.port.stats.best = Math.max(this.port.stats.best, reward.sum)
     }
     // Where the lines run to the minute, a late ship costs the port a share of the bonus she did not earn.
     const fine = !onTime && !call.work ? Math.round((call.bonus * (this.port.def.rules?.fine ?? 0)) / 10) * 10 : 0
     if (fine) g.earn(-fine, this.port)
+    const won = call.urgent ? g.settleUp(this.port, call, onTime) : 0
     if (call.contract) this.port.last[call.contract] = { used, paid: onTime ? reward.sum : -fine }
     // A ship built for the player joins the fleet as she leaves the slip; one of the fleet goes back to sea.
     const keel = call.work?.own ? this.port.keels[this.ships.indexOf(ship)] : undefined
@@ -1470,7 +1588,8 @@ export class Terminal {
     }
     this.port.score(onTime)
     if (fee && !onTime) this.onPay(ship.deck, fee)
-    this.onDeparture(ship.deck, (onTime ? reward.sum : -fine) + fee, onTime, this.port.stamp(onTime), reward.note)
+    const note = !call.urgent ? (onTime ? reward.note : '') : onTime ? `Rush ×${call.urgent.times}` : 'Stake lost'
+    this.onDeparture(ship.deck, won || (onTime ? reward.sum : -fine) + fee, onTime, this.port.stamp(onTime), note)
     ship.castOff()
   }
 

@@ -5,7 +5,7 @@ import '@fontsource/m-plus-rounded-1c/latin-900.css'
 import './ui.css'
 import type { Fx } from './fx'
 import {
-  CARGO_ICONS, CHECK, CLOSE, FLAG, HAT, ICONS, INFO, LOCK, MINUS, PENNANT, PLUS, SEAL, SHIP, SWAP, TRADE_ICONS, UP,
+  CARGO_ICONS, CHECK, CLOSE, FLAG, HAT, ICONS, INFO, LOCK, MINUS, PENNANT, PLUS, SEAL, SHIP, SWAP, TRADE_ICONS, UP, WATCH,
   WORKS_ICONS,
   ZOOM_IN, ZOOM_OUT, hat, portIcon,
 } from './icons'
@@ -19,7 +19,7 @@ import {
   type Vessel, type Works,
 } from './sim/game'
 import { BERTH_X, CLASSES, type ClassId } from './sim/layout'
-import { ASKING, MAX_QUEUE, type Cause, type Target, type Terminal } from './sim/terminal'
+import { ASKING, MAX_QUEUE, URGENT, type Cause, type Target, type Terminal } from './sim/terminal'
 import { chime, notify, purchase, signed } from './sound'
 import { C } from './style'
 
@@ -577,6 +577,7 @@ export class UI {
         `<button class="port" data-do="port" data-arg="${i}"><i class="mark"></i>${port.def.name}</button>`).join('')}
         <button class="port more" data-do="port" data-arg="-1" title="More harbours">${PLUS}</button></div>
       <button class="chip" id="speed" data-do="speed" data-arg="1" title="The game is running fast, for testing. This is the speed it really reaches. Press to go back to normal." hidden><b></b></button>
+      <button class="chip" id="rush" data-do="urgent" hidden><span class="token">${WATCH}</span><b></b><small></small></button>
       <div class="chip" id="local" hidden><span class="cap"></span><span class="meter"><i></i></span><b></b></div>
       <div class="chip" id="view">
         <button class="zoom" data-do="zoom"></button>
@@ -740,7 +741,21 @@ export class UI {
           <button class="btn" data-do="deal" data-arg="${c.id}"></button>
         </div>
       </article>`).join('')
+    // One rush job at a time: on offer, or under way.
+    const rush = `
+      <article class="deal rush" hidden>
+        <div class="plate"><div class="hullplate"><b></b><span></span></div><b class="times"></b></div>
+        <div class="figs"><span class="fig boxes"></span><span class="fig limit"></span><span class="fig sum"></span></div>
+        <div class="act">
+          <i class="fuse"><i></i></i>
+          <button class="btn slim" data-do="waveoff" aria-label="Turn away">${CLOSE}</button>
+          <button class="btn buy" data-do="stake"><span class="tag"></span></button>
+        </div>
+      </article>`
     return `
+      <div class="group" style="--stage: var(--c-orange)"><span class="spine">Rush</span>
+        <div class="asks">${rush}<span class="nobody norush">${WATCH}</span></div>
+      </div>
       <div class="group ours" hidden><span class="spine">Fleet</span><div class="hulls"></div></div>
       <div class="group"><span class="spine">Asking</span>
         <div class="asks">${asking}<span class="nobody" data-tip="<b>Ships asking to call</b><span>Every few minutes a ship with no contract asks for a berth. Let her in and she joins the queue offshore; ignore her and she goes elsewhere.</span>">${SHIP}</span></div>
@@ -748,9 +763,63 @@ export class UI {
       <div class="group lines"><span class="spine">Lines</span>${lines}</div>`
   }
 
+  // The rush job on offer, with what it pays and what has to be put up for it, or the one under way and her time left.
+  private updateRush(): void {
+    const { game, port, terminal } = this
+    const offer = terminal.urgent
+    const dash = terminal.dash
+    const call = offer?.call ?? dash?.call
+    const card = el('.deal.rush')
+    card.hidden = !call
+    const nobody = el('.norush')
+    nobody.hidden = call !== undefined
+    if (!call) {
+      nobody.dataset.tip = '<b>Rush jobs</b><span>Now and then a ship has boxes to land by the hour. In time, she pays 3 to 5 times the usual. Late, you lose what you put up for her.</span>'
+        + (!port.levels.berth ? '<strong>Needs a second berth</strong>'
+          : port.reliability < URGENT.trust ? `<strong>Needs ${URGENT.trust}% reliability</strong>` : '')
+      return
+    }
+    const { times, pay, stake, what } = call.urgent!
+    const total = call.unload
+    card.dataset.state = offer ? 'open' : 'active'
+    card.style.setProperty('--hull', call.hull)
+    card.style.setProperty('--len', `${HULL_LENGTH[call.ship]}px`)
+    this.put(el('.hullplate b', card), call.name)
+    this.put(el('.hullplate span', card), CLASSES[call.ship].name)
+    this.put(el('.times', card), `×${times}`)
+    this.put(el('.sum', card), `<i class="coin"></i>${brief(pay)}`)
+    for (const button of all('.btn', card)) button.hidden = !offer
+    const fuse = el('.fuse', card)
+    if (offer) {
+      const needs = terminal.reckon(call)
+      const spare = call.window - needs
+      const short = game.lacks({ cash: stake, permits: 0, crews: 0 }, port).cash
+      card.dataset.fit = spare < 0 ? 'over' : spare < call.window * 0.15 ? 'tight' : 'fine'
+      this.put(el('.boxes', card), `${CARGO_ICONS.goods}${total}`)
+      this.put(el('.limit', card), `${WATCH}${clock(call.window)}`)
+      el('i', fuse).style.width = `${Math.max(0, (offer.until - game.time) / URGENT.stands) * 100}%`
+      const button = el('[data-do=stake]', card)
+      this.price(button, short ? 'short' : 'can', { cash: stake, permits: 0, crews: 0 }, ' stake')
+      card.dataset.tip = `<b>${call.name}</b><span>Has ${what}: ${total} boxes to land in ${clock(call.window)}. Pays ${dollars(pay)} in time. Late, you lose your ${dollars(stake)}. `
+        + `As things stand she needs about ${clock(needs)}.</span>`
+        + (short ? `<strong>Need ${dollars(short)} more to put up</strong>` : spare < 0 ? '<strong>She would be late</strong>'
+          : card.dataset.fit === 'tight' ? '<strong>It would be close</strong>' : '<em>There is time</em>')
+      return
+    }
+    const { left, landed } = dash!
+    card.dataset.fit = left <= 0 ? 'over' : 'fine'
+    this.put(el('.boxes', card), `${CARGO_ICONS.goods}${landed}/${total}`)
+    this.put(el('.limit', card), `${WATCH}${left > 0 ? clock(left) : 'Late'}`)
+    el('i', fuse).style.width = `${(landed / total) * 100}%`
+    card.dataset.tip = `<b>${call.name}</b><span>Has ${what}: ${landed} of ${total} boxes ashore. `
+      + (left > 0 ? `Pays ${dollars(pay)}, and your ${dollars(stake)} back, if she is away in ${clock(left)}. Ships behind her are given the time back.</span>`
+        : `She is out of time, and the ${dollars(stake)} put up for her is lost.</span>`)
+  }
+
   private updateShips(): void {
     const { port, terminal } = this
     this.updateFleet()
+    this.updateRush()
     const requests = terminal.requests
     all('.deal.ask').forEach((card, slot) => {
       const request = requests[slot]
@@ -777,7 +846,7 @@ export class UI {
         + `${minutes(call.window)} of being let in.</span>`
         + (full ? '<strong>The queue offshore is full.</strong>' : fits ? '' : '<strong>At the pace ships are going, she would leave late.</strong>')
     })
-    el('.nobody').hidden = requests.length > 0
+    el('.nobody:not(.norush)').hidden = requests.length > 0
 
     for (const c of port.def.contracts) {
       const card = el(`.deal[data-deal=${c.id}]`)
@@ -1146,6 +1215,20 @@ export class UI {
         else this.kick(target, 'nope')
         break
       }
+      case 'urgent':
+        if (this.tab !== 'ships') this.open('ships')
+        el('#tray section[data-tab=ships]').scrollLeft = 0
+        break
+      case 'waveoff': this.terminal.waveOff(); break
+      case 'stake': {
+        const terms = this.terminal.urgent?.call.urgent
+        if (!terms || !this.terminal.hurryIn()) {
+          this.kick(target, 'nope')
+          break
+        }
+        this.paid(target, { cash: terms.stake, permits: 0, crews: 0 }, target.closest<HTMLElement>('.deal')!)
+        break
+      }
       case 'accept': case 'decline': {
         const card = target.closest<HTMLElement>('.deal')!
         const id = Number(card.dataset.ask)
@@ -1433,6 +1516,19 @@ export class UI {
     this.put(el('#rate'), rate === null ? '' : `${rate < -0.5 ? '' : '+'}${dollars(rate)} a min`)
     el('#rate').classList.toggle('down', rate !== null && rate < -0.5)
 
+    // A rush job shows wherever the player is: the offer, and then the time she has left.
+    const rush = el('#rush')
+    const call = terminal.urgent?.call ?? terminal.dash?.call
+    const running = terminal.dash
+    if (rush.hidden && call) this.kick(rush, 'bump')
+    rush.hidden = !call
+    if (call) {
+      this.put(el('b', rush), running ? (running.left > 0 ? clock(running.left) : 'Late') : `Rush ×${call.urgent!.times}`)
+      this.put(el('small', rush), running ? `${running.landed}/${call.unload}` : brief(call.urgent!.pay))
+      rush.classList.toggle('warn', running !== null && running.left < 30)
+      rush.title = running ? 'A rush job is under way: the time she has left, and her boxes ashore.' : 'A ship offers a rush job. Press to see it.'
+    }
+
     el('#speed').hidden = game.speed === 1
     this.put(el('#speed b'), `${Math.round(this.reached)}×`)
     this.put(el('#permits b'), game.god ? '∞' : String(game.permits))
@@ -1446,7 +1542,7 @@ export class UI {
     el('.tab[data-arg=goods]').classList.toggle('ping', GOODS.some((u) => game.canBuy(port, u.id)))
     el('.tab[data-arg=town]').classList.toggle('ping', TOWN.some((u) => game.canBuy(port, u.id)))
     el('.tab[data-arg=ships]').classList.toggle('ping',
-      port.def.contracts.some((c) => port.canSign(c.id)) || terminal.requests.length > 0)
+      port.def.contracts.some((c) => port.canSign(c.id)) || terminal.requests.length > 0 || terminal.urgent !== null)
     el('.tab[data-arg=crew]').classList.toggle('ping',
       port.applicants.length > 0 && port.vacancies().length > 0)
     el('.tab[data-arg=port]').classList.toggle('ping', game.onSale.some((sale) => game.canExpand(sale)))
