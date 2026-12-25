@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
-import { float, mx_worley_noise_float, positionWorld, time, uniform, vec2, vec3, vertexColor } from 'three/tsl'
+import { float, positionWorld, texture3D, time, uniform, vec2, vec3, vertexColor } from 'three/tsl'
+import { PAINT, paintOf, rand, shineOf } from '../../kit'
 import { FINISH } from '../../style'
 
 export type Point = [number, number]
@@ -80,12 +81,57 @@ const painted = () => (paint ??= new THREE.MeshStandardMaterial({ vertexColors: 
 
 // The water takes the red out of the light. What is warm down there gives some of it back, so that a red dress is still
 // red under the surface and an octopus is still an octopus.
-const warmth = (below: THREE.Node<'float'>): THREE.Node<'vec3'> => {
-  const paint = vertexColor().xyz
+const warmth = (below: THREE.Node<'float'>, paint = vertexColor().xyz as unknown as THREE.Node<'vec3'>): THREE.Node<'vec3'> => {
   const red = paint.x.sub(paint.y.max(paint.z)).max(0)
   return vec3(red, red.mul(0.1), red.mul(0.04)).mul(sunnet.mul(2.2).add(0.9)).mul(below) as unknown as THREE.Node<'vec3'>
 }
 const depth = () => positionWorld.y.negate().mul(22).clamp(0, 1) as unknown as THREE.Node<'float'>
+
+// The net of light: how far every point is from the nearest of many scattered ones, in space, so that it changes as one moves
+// through it. Worked out for every pixel of every frame it took a small graphics chip a tenth of a second. Here it is worked
+// out once, for a block that repeats, and looked up. This is light and not paint: nothing else in the game has a texture.
+const NET = { cells: 10, fine: 20, deep: 3, layers: 12, scale: 0.8 }
+let netting: THREE.Data3DTexture | null = null
+function net3d(): THREE.Data3DTexture {
+  if (netting) return netting
+  const { cells, fine, deep, layers, scale } = NET
+  const chance = rand(17)
+  const points = Float32Array.from({ length: cells * cells * deep * 3 }, chance)
+  const wide = cells * fine
+  const data = new Uint8Array(wide * wide * layers)
+  const near = new Float32Array(27 * 3)
+  const wrap = (i: number, n: number) => (i + n) % n
+  for (let layer = 0; layer < layers; layer++) {
+    const z = (layer / layers) * deep
+    for (let cy = 0; cy < cells; cy++) for (let cx = 0; cx < cells; cx++) {
+      let n = 0
+      for (let k = -1; k <= 1; k++) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const cz = Math.floor(z) + k
+        const at = ((wrap(cz, deep) * cells + wrap(cy + j, cells)) * cells + wrap(cx + i, cells)) * 3
+        near[n++] = i + points[at]
+        near[n++] = j + points[at + 1]
+        near[n++] = (cz + points[at + 2] - z) ** 2
+      }
+      for (let v = 0; v < fine; v++) for (let u = 0; u < fine; u++) {
+        let least = 9
+        for (let k = 0; k < 81; k += 3) {
+          const [dx, dy] = [near[k] - (u + 0.5) / fine, near[k + 1] - (v + 0.5) / fine]
+          const far = dx * dx + dy * dy + near[k + 2]
+          if (far < least) least = far
+        }
+        data[(layer * wide + cy * fine + v) * wide + cx * fine + u] = Math.min(255, Math.sqrt(least) * scale * 255)
+      }
+    }
+  }
+  netting = new THREE.Data3DTexture(data, wide, wide, layers)
+  netting.format = THREE.RedFormat
+  netting.minFilter = netting.magFilter = THREE.LinearFilter
+  netting.wrapS = netting.wrapT = netting.wrapR = THREE.RepeatWrapping
+  netting.unpackAlignment = 1
+  netting.needsUpdate = true
+  return netting
+}
+const caustic = (at: THREE.Node<'vec3'>): THREE.Node<'float'> => texture3D(net3d(), at.div(vec3(NET.cells, NET.cells, NET.deep)), 0).r.div(NET.scale) as unknown as THREE.Node<'float'>
 
 let wet: THREE.MeshStandardNodeMaterial | null = null
 function underwater(): THREE.MeshStandardNodeMaterial {
@@ -93,8 +139,8 @@ function underwater(): THREE.MeshStandardNodeMaterial {
   wet = new THREE.MeshStandardNodeMaterial({ roughness: FINISH.ground })
   const at = vec2(positionWorld.x, positionWorld.z.add(positionWorld.y.mul(1.4))).mul(5.5)
   const drift = time.mul(0.22)
-  const one = mx_worley_noise_float(vec3(at, drift))
-  const two = mx_worley_noise_float(vec3(at.mul(1.35).add(7.3), drift.mul(1.2).add(4)))
+  const one = caustic(vec3(at, drift) as unknown as THREE.Node<'vec3'>)
+  const two = caustic(vec3(at.mul(1.35).add(7.3), drift.mul(1.2).add(4)) as unknown as THREE.Node<'vec3'>)
   const net = one.max(two.mul(0.9)).pow(3.2).mul(0.95)
   // Only below the surface.
   const below = depth()
@@ -104,17 +150,17 @@ function underwater(): THREE.MeshStandardNodeMaterial {
 }
 
 // Gives the solid things on the bottom of the sea, already fused, the same warmth.
+let sunk: THREE.MeshStandardNodeMaterial | null = null
 export function submerge(group: THREE.Group): THREE.Group {
-  const sunk = new Map<THREE.Material, THREE.MeshStandardNodeMaterial>()
   for (const mesh of group.children as THREE.Mesh[]) {
-    const dry = mesh.material as THREE.MeshStandardMaterial
-    if (!dry.vertexColors) continue
-    if (!sunk.has(dry)) {
-      const material = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: dry.roughness })
-      material.emissiveNode = warmth(depth())
-      sunk.set(dry, material)
+    if (mesh.material !== PAINT) continue
+    if (!sunk) {
+      sunk = new THREE.MeshStandardNodeMaterial()
+      sunk.colorNode = PAINT.colorNode
+      sunk.roughnessNode = PAINT.roughnessNode
+      sunk.emissiveNode = shineOf.add(warmth(depth(), paintOf.xyz as unknown as THREE.Node<'vec3'>))
     }
-    mesh.material = sunk.get(dry)!
+    mesh.material = sunk
   }
   return group
 }

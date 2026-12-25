@@ -20,7 +20,16 @@ export const made = (geo: THREE.BufferGeometry, color: string): THREE.Mesh => {
 }
 // A detail a pixel or two across.
 export const bit = (w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0, turn = 0): THREE.Mesh => at(made(new THREE.BoxGeometry(w, h, d), color), x, y, z, turn)
-export const bead = (r: number, color: string, x = 0, y = 0, z = 0): THREE.Mesh => at(made(detail.light ? new THREE.IcosahedronGeometry(r * 1.06, 0) : new THREE.SphereGeometry(r, 7, 5), color), x, y, z)
+export const bead = (r: number, color: string, x = 0, y = 0, z = 0): THREE.Mesh => at(made(detail.light ? drop(r * 1.16) : new THREE.SphereGeometry(r, 7, 5), color), x, y, z)
+// Eight faces shaded as if they were round, which is all that can be told of a ball two pixels across.
+function drop(r: number): THREE.BufferGeometry {
+  const geo = new THREE.OctahedronGeometry(r, 0)
+  const normal = (geo.getAttribute('position').array as Float32Array).slice().map((v) => v / r)
+  return geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
+}
+// Something laid flat on the ground: from afar only its top.
+export const tile = (w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0, turn = 0): THREE.Mesh =>
+  detail.light ? at(made(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(0, h / 2, 0), color), x, y, z, turn) : bit(w, h, d, color, x, y, z, turn)
 // Turned on a lathe from an outline of [radius, height].
 export const lathe = (outline: P2[], color: string, x = 0, y = 0, z = 0, sides = 16): THREE.Mesh => at(made(new THREE.LatheGeometry(outline.map(([r, h]) => new THREE.Vector2(Math.max(r, 0.00001), h)), sides < 9 ? few(sides, 4, 0.7) : few(sides, 7)), color), x, y, z)
 export const tube = (points: P3[], r: number, color: string, steps = points.length * 4, sides = 6, closed = false): THREE.Mesh =>
@@ -161,7 +170,9 @@ export function scroll(r: number, color: string, x: number, y: number, z: number
 // A crown of many small tufts, lighter at the top.
 export function crown(r: number, x: number, y: number, z: number, colors: string[], seed = 5, n = 46, flat = 0.8, tuft = 0.26): Model {
   const random = rand(seed)
-  const g = group(at(made(new THREE.SphereGeometry(r * 0.78, 10, 8), colors[0]), 0, 0, 0))
+  // From afar fewer, fatter tufts fill the same crown.
+  if (detail.light && n > 12) [n, tuft] = [Math.round(n * 0.55), tuft * 1.3]
+  const g = group(at(made(detail.light ? new THREE.IcosahedronGeometry(r * 0.82, 1) : new THREE.SphereGeometry(r * 0.78, 10, 8), colors[0]), 0, 0, 0))
   g.children[0].scale.y = flat
   for (let k = 0; k < n; k++) {
     const up = 1 - ((k + 0.5) / n) * 1.75
@@ -238,6 +249,12 @@ export function feather(h: number, x: number, z: number, y = 0, seed = 3, bark: 
 // Hanging blossom, thick at the top and one bead at the tip.
 export function raceme(x: number, y: number, z: number, long: number, color: string, light: string, r = 0.004): Model {
   const g = group()
+  if (detail.light) {
+    // From afar it is one drop, with its pale top.
+    const drop = bead(r * 0.95, color, 0, -long * 0.45, 0)
+    drop.scale.set(1, (long * 0.62) / r, 1)
+    return at(g.add(drop, bead(r * 0.95, light, 0, 0, 0)), x, y, z)
+  }
   const rows = Math.max(3, Math.round(long / (r * 1.1)))
   for (let j = 0; j < rows; j++) {
     const t = j / (rows - 1)

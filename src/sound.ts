@@ -1,9 +1,21 @@
 let ctx: AudioContext | null = null
+let rest = 0
+
+// Starting up the computer's sound takes a fifth of a second in which nothing moves, so it is done while the game opens and
+// not at the first bonus. It is put to sleep whenever nothing is ringing.
+export function ready(): void {
+  if (ctx) return
+  ctx = new AudioContext()
+  void ctx.suspend()
+}
 
 // A run of soft bell notes.
 function notes(pitches: number[], gap: number, ring: number, volume = 0.12): void {
-  ctx ??= new AudioContext()
-  const start = ctx.currentTime + 0.02
+  ready()
+  void ctx!.resume()
+  clearTimeout(rest)
+  rest = window.setTimeout(() => void ctx!.suspend(), (pitches.length * gap + ring + 0.5) * 1000)
+  const start = ctx!.currentTime + 0.02
   pitches.forEach((pitch, i) => {
     const t = start + i * gap
     const osc = ctx!.createOscillator()

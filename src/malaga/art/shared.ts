@@ -86,7 +86,7 @@ export function vivid(color: string): THREE.MeshStandardMaterial {
 }
 
 // Sea grass that sways: blades in clumps wherever `where` says there is a meadow.
-export function meadow(colors: string[], blades: number, tall: [number, number], where: (x: number, z: number) => boolean, wide = 0.009): THREE.InstancedMesh {
+export function meadow(colors: string[], blades: number, tall: [number, number], where: (x: number, z: number) => boolean, wide = 0.009): THREE.Group {
   const blade = new THREE.PlaneGeometry(1, 1, 1, 5).translate(0, 0.5, 0)
   const at = blade.attributes.position
   for (let i = 0; i < at.count; i++) {
@@ -98,10 +98,11 @@ export function meadow(colors: string[], blades: number, tall: [number, number],
   const material = new THREE.MeshStandardNodeMaterial({ roughness: 0.75, side: THREE.DoubleSide })
   const high = positionGeometry.y
   material.positionNode = positionLocal.add(vec3(sin(time.mul(1.1).add(positionLocal.x.mul(2.6)).add(positionLocal.z.mul(4))).mul(high.mul(high)).mul(0.022), 0, 0))
-  const mesh = new THREE.InstancedMesh(blade, material, blades)
+  // In lots along the quay, so that only what is on screen is drawn.
+  const lots = 9
+  const beds: { at: THREE.Matrix4; color: THREE.Color }[][] = Array.from({ length: lots }, () => [])
   const random = rand(blades)
   const place = new THREE.Object3D()
-  const color = new THREE.Color()
   let n = 0
   for (let tries = 0; n < blades && tries < blades * 40; tries++) {
     const x = SEA.x0 + 2 + random() * (SEA.x1 - SEA.x0 - 4)
@@ -111,13 +112,21 @@ export function meadow(colors: string[], blades: number, tall: [number, number],
     place.rotation.set((random() - 0.5) * 0.3, random() * 6.3, (random() - 0.5) * 0.5)
     place.scale.set(wide * (0.8 + random() * 0.6), tall[0] + random() * (tall[1] - tall[0]), 0.35 * tall[1])
     place.updateMatrix()
-    mesh.setMatrixAt(n, place.matrix)
-    mesh.setColorAt(n++, color.set(colors[Math.floor(random() * colors.length)]))
+    beds[Math.floor(((x - SEA.x0) / (SEA.x1 - SEA.x0)) * lots)].push({ at: place.matrix.clone(), color: new THREE.Color(colors[Math.floor(random() * colors.length)]) })
+    n++
   }
-  mesh.count = n
-  mesh.receiveShadow = mesh.castShadow = true
-  mesh.frustumCulled = false
-  return mesh
+  const all = new THREE.Group()
+  for (const bed of beds.filter(({ length }) => length)) {
+    const mesh = new THREE.InstancedMesh(blade, material, bed.length)
+    bed.forEach(({ at, color }, k) => {
+      mesh.setMatrixAt(k, at)
+      mesh.setColorAt(k, color)
+    })
+    mesh.receiveShadow = true
+    mesh.computeBoundingSphere()
+    all.add(mesh)
+  }
+  return all
 }
 
 // A fish from flat shapes, the later ones lying on both cheeks of the first. Looks along x; about 0.07 long at size 1.

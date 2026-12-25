@@ -220,7 +220,7 @@ export class Terminal {
   private seaway = new THREE.ClippingGroup()
   private masts = new THREE.Group()
   private mastKey = ''
-  private roadside = new THREE.ClippingGroup()
+  readonly roadside = new THREE.ClippingGroup()
   private smoke = new Smoke()
   private puffClock = 0
   private dockers: THREE.Group[] = []

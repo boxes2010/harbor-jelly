@@ -2,6 +2,7 @@
 // design changes, and never by the game itself.
 import * as THREE from 'three/webgpu'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { SMALL } from '../gleam'
 import { fuse } from '../kit'
 import { C } from '../style'
 import { CATALOG, build } from './catalog'
@@ -24,6 +25,7 @@ sun.shadow.mapSize.set(1024, 1024)
 sun.shadow.normalBias = 0.002
 scene.add(sun, sun.target, new THREE.HemisphereLight(C.sky, C.bounce, 0.9))
 const eye = new THREE.PerspectiveCamera(14, 1, 0.05, 40)
+eye.layers.enable(SMALL)
 
 const all = CATALOG.flatMap(({ id, designs }) => designs.map((design) => ({ kind: id, design })))
 const sheet = document.createElement('canvas')

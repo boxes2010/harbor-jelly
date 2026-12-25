@@ -1,16 +1,28 @@
 import * as THREE from 'three/webgpu'
-import { BOX_GEO, LIVERIES, WARES_FROM, mat } from '../kit'
+import { BOX_GEO, LIVERIES, Model, PAINT, WARES_FROM, fuse, mat } from '../kit'
 import { wareModel } from '../models/wares'
 import { FINISH } from '../style'
+
+// A box of each livery, painted for good, for those that are on the move.
+const boxes = new Map<number, THREE.BufferGeometry>()
+function boxOf(color: number): THREE.BufferGeometry {
+  let one = boxes.get(color)
+  if (!one) {
+    const plain = new THREE.Mesh(BOX_GEO, mat(LIVERIES[color], FINISH.paint))
+    plain.castShadow = true
+    boxes.set(color, (one = (fuse(new THREE.Group().add(plain)).children[0] as THREE.Mesh).geometry))
+  }
+  return one
+}
 
 export class BoxPool {
   private free: THREE.Mesh[] = []
 
   get(color: number): THREE.Mesh {
-    const mesh = this.free.pop() ?? new THREE.Mesh(BOX_GEO)
+    const mesh = this.free.pop() ?? new Model(BOX_GEO)
     if (color < WARES_FROM) {
-      mesh.geometry = BOX_GEO
-      mesh.material = mat(LIVERIES[color], FINISH.paint)
+      mesh.geometry = boxOf(color)
+      mesh.material = PAINT
     } else Object.assign(mesh, wareModel(color))
     mesh.userData.color = color
     mesh.userData.cargo = undefined

@@ -128,7 +128,9 @@ const MAX_PIPS = 8
 // The earning rate beside the cash is measured over this many seconds of play.
 const RATE_SPAN = 120
 
-const dollars = (n: number) => `${n < -0.5 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString()}`
+// Made once: looking up how the player writes numbers takes far longer than writing one.
+const figures = new Intl.NumberFormat()
+const dollars = (n: number) => `${n < -0.5 ? '−' : ''}$${figures.format(Math.abs(Math.round(n)))}`
 // A sum too long for a card's button.
 const brief = (n: number) => (n >= 1e6 ? `$${Math.round(n / 1e5) / 10}M` : n >= 1e4 ? `$${Math.round(n / 1e3)}K` : dollars(n))
 // Shorter still, where permits have to stand beside it.

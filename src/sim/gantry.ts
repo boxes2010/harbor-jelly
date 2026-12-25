@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BOX, cyl, stretch } from '../kit'
+import { BOX, stretch, strand } from '../kit'
 import { YARD_CRANE, gantryFrame, spreader, trolley } from '../models/cranes'
 import { C } from '../style'
 import { BAY_Z, GROUND_Y } from './layout'
@@ -49,8 +49,7 @@ export class Gantry {
     const g = this.group
     g.add(this.trolley, this.spreader)
     for (let i = 0; i < 2; i++) {
-      const fall = cyl(0.0025, 0.0025, 1, C.iron, 0, 0, 0, 5)
-      fall.castShadow = false
+      const fall = strand(0.0025, C.iron)
       this.falls.push(fall)
       g.add(fall)
     }

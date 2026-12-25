@@ -1,9 +1,8 @@
 // What hangs in the sky, as solid as anything on the quay: the sun, the moon, clouds, stars and fireworks. One unit is
 // the height of the strip. `sky.ts` lights them and moves them.
 import * as THREE from 'three/webgpu'
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { ball, bar, mat } from '../kit'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { ball, bar, mat, rounded } from '../kit'
 import { C } from '../style'
 
 type Lump = [x: number, y: number, z: number, r: number]
@@ -105,10 +104,11 @@ export function cloud(random: () => number): THREE.BufferGeometry {
 // Every part of a model as one mesh coloured by its vertices. `air` says how much of the sky lies in front of a part and
 // whether it is a window that lights up after dark; `sky.ts` paints by it.
 export interface Air { depth?: number; lit?: boolean }
-export function bake(source: THREE.Object3D): THREE.BufferGeometry {
+// With `cut` it comes in lengths of so many units.
+export function bake(source: THREE.Object3D, cut = Infinity): THREE.BufferGeometry[] {
   source.updateMatrixWorld(true)
   const color = new THREE.Color()
-  const parts: THREE.BufferGeometry[] = []
+  const lots = new Map<number, THREE.BufferGeometry[]>()
   source.traverse((object) => {
     const mesh = object as THREE.Mesh
     if (!mesh.isMesh) return
@@ -123,30 +123,20 @@ export function bake(source: THREE.Object3D): THREE.BufferGeometry {
     let air: Air = {}
     for (let up: THREE.Object3D | null = object; up; up = up.parent) air = { ...(up.userData.air as Air | undefined), ...air }
     part.setAttribute('air', new THREE.BufferAttribute(new Float32Array(count * 2).map((_, i) => (i % 2 ? Number(air.lit ?? false) : air.depth ?? 0)), 2))
-    parts.push(part)
+    part.computeBoundingBox()
+    const { min, max } = part.boundingBox!
+    const lot = max.x - min.x > cut ? NaN : Math.floor((min.x + max.x) / 2 / cut)
+    if (!lots.has(lot)) lots.set(lot, [])
+    lots.get(lot)!.push(part)
   })
-  return mergeGeometries(parts)
+  return [...lots.values()].map((parts) => mergeGeometries(parts))
 }
 
 const solid = (geometry: THREE.BufferGeometry, color: string): THREE.Mesh => new THREE.Mesh(geometry, mat(color))
 
 // A box with soft corners in few faces, for the hundreds of houses in the distance.
-let corners: THREE.BufferGeometry | null = null
-export function soft(w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0, round = 0.2): THREE.Mesh {
-  if (!corners) {
-    corners = new RoundedBoxGeometry(2, 2, 2, 1, 0.5)
-    corners.deleteAttribute('uv')
-    corners = mergeVertices(corners, 1e-3)
-  }
-  const part = corners.clone()
-  const at = part.attributes.position as THREE.BufferAttribute
-  const r = Math.min(w, h, d) * round
-  // The corners keep their size, and what is between them is stretched.
-  const place = (v: number, size: number) => Math.sign(v) * (size / 2 - r) + (v - Math.sign(v) * 0.5) * 2 * r
-  for (let i = 0; i < at.count; i++) at.setXYZ(i, place(at.getX(i), w), place(at.getY(i), h), place(at.getZ(i), d))
-  part.translate(x, y, z)
-  return solid(part, color)
-}
+export const soft = (w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0, round = 0.2): THREE.Mesh =>
+  solid(rounded(w, h, d, Math.min(w, h, d) * round, 1).translate(x, y, z), color)
 
 // The sun as a sweet: a fat drop of jelly with a collar of smaller ones, in turn in each of the colours given.
 export function sunOf(heart: string, body: string, collar: string[], petals: number): THREE.Group {

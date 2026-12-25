@@ -93,7 +93,7 @@ svg { display: block; width: 100%; height: 100%; }
 .port:hover { background: var(--well); }
 .port.on { background: var(--c-ink); color: var(--c-white); }
 .mark { width: 7px; height: 7px; border-radius: 50%; background: var(--c-green); }
-.port.alarm .mark { background: var(--c-signalRed); --stage: var(--c-signalRed); animation: hot 1.2s ease-in-out infinite; }
+.port.alarm .mark { background: var(--c-signalRed); --stage: var(--c-signalRed); animation: hot 1.2s steps(6) infinite; }
 /* Close view or the whole port. */
 #cash { height: 36px; padding: 0 15px 0 10px; border-radius: 18px; gap: 8px; }
 #cash .coin { width: 17px; height: 17px; }

@@ -27,7 +27,7 @@ const far = <T extends THREE.Object3D>(object: T, depth: number): T => {
 const pick = <T,>(chance: Chance, list: readonly T[]): T => list[Math.floor(chance() * list.length)]
 
 // A gumdrop of a hill, a little darker towards the foot, where the next one crowds it.
-const DOME = new THREE.SphereGeometry(1, 36, 14, 0, Math.PI * 2, 0, Math.PI / 2)
+const DOME = new THREE.SphereGeometry(1, 28, 9, 0, Math.PI * 2, 0, Math.PI / 2)
 function mound(hill: Hill, color: string): THREE.Mesh {
   const dome = new THREE.Mesh(DOME.clone(), mat(color))
   const place = DOME.attributes.position
@@ -69,7 +69,7 @@ function grove(chance: Chance, hills: Hill[], kinds: readonly ('palm' | 'pine' |
         const x = mid + (chance() - 0.5) * 0.07
         const z = back + (chance() - 0.5) * 0.02
         const y = rise(hill, x, z)
-        if (y > 0.004) group.add(tree(kind, x, y - 0.002, z, size * (0.75 + chance() * 0.5), chance))
+        if (y > 0.004) group.add(tree(kind, x, y - 0.002, z, size * (0.75 + chance() * 0.5), chance, true))
       }
     }
   }
@@ -107,7 +107,7 @@ function streets(chance: Chance, from: number, to: number, walls: readonly strin
     for (let x = from; x < to;) {
       const w = 0.046 + chance() * 0.036
       if (chance() > gaps) group.add(house(chance, w, 0.044 + chance() * tall, walls, roofs, x + w / 2, y, z))
-      else if (chance() < 0.7) group.add(tree(kind, x + w / 2, y, z, 0.05 + chance() * 0.025, chance))
+      else if (chance() < 0.7) group.add(tree(kind, x + w / 2, y, z, 0.05 + chance() * 0.025, chance, true))
       x += w * 1.08
     }
   }
@@ -335,7 +335,7 @@ export const HORIZONS: Record<Look, () => THREE.Group> = {
     downtown.add(tower(chance, 0.06, 0.175, C.herring, -0.47, -0.08))
     const shore = far(new THREE.Group(), 0.04)
     streets(chance, -LAND, LAND, [C.white, C.cream, C.mint, C.pink], [C.roofTerracotta, C.roofTile], 0.012, 0.3, 'palm', shore)
-    for (let x = -LAND; x < LAND; x += 0.12 + chance() * 0.35) shore.add(tree('palm', x, 0, 0.02, 0.085 + chance() * 0.045, chance))
+    for (let x = -LAND; x < LAND; x += 0.12 + chance() * 0.35) shore.add(tree('palm', x, 0, 0.02, 0.085 + chance() * 0.045, chance, true))
     return g.add(mountains.group, slopes.group, downtown, shore)
   },
 }

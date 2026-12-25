@@ -11,9 +11,14 @@ import { Events } from './sim/events'
 import { WARES, type WareId } from './sim/wares'
 import { GOODS, Game, HULL_PAINTS, TOWN, UPGRADES, type GoodsId, type Port, type TownId, type Works } from './sim/game'
 import { Terminal, type Target } from './sim/terminal'
-import { payout, windfall } from './sound'
+import { payout, ready, windfall } from './sound'
 import { hourAt } from './sim/clock'
 import { Sky, WEATHERS, forecast, type WeatherName, hurry } from './sky'
+import { Perf } from './perf'
+import { Crowd, STAND_IN } from './crowd'
+import { Sharpness } from './sharpness'
+import { SMALL } from './gleam'
+import { BANK } from './seabed'
 import { LIGHT } from './style'
 import { PANEL, UI, type Look } from './ui'
 import { Water } from './water'
@@ -40,8 +45,13 @@ const zoom = Number(params.get('zoom') ?? 1)
 VIEW.width /= zoom
 VIEW.height /= zoom
 
-const renderer = new THREE.WebGPURenderer({ antialias: true })
-renderer.setPixelRatio(window.devicePixelRatio)
+const renderer = new THREE.WebGPURenderer({
+  antialias: true, trackTimestamp: params.has('perf'),
+  // ?gpu=low|high asks for one of a laptop's two graphics cards.
+  powerPreference: params.has('gpu') ? (params.get('gpu') === 'low' ? 'low-power' : 'high-performance') : undefined,
+})
+// ?sharp=<share> holds the sharpness of the picture at that share of the screen's own.
+const sharpness = new Sharpness(renderer, () => resize(), params.has('sharp') ? Number(params.get('sharp')) : null)
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
 renderer.toneMapping = THREE.NeutralToneMapping
@@ -107,7 +117,15 @@ function aim(): void {
   camera.lookAt(cam.x, VIEW.y, VIEW.z)
   camera.setViewOffset(w, h, 0, h * cam.shift, w, h)
 }
+// Whether the lower edge of the picture takes in what stands so high at such a depth.
+const edge = new THREE.Vector3()
+function overlooks(z: number, high: number): boolean {
+  edge.set(0, -1, 0.5).unproject(camera).sub(camera.position)
+  return camera.position.z + (edge.z * (high - camera.position.y)) / edge.y > z
+}
 function resize(): void {
+  // The strip may have been moved to another screen.
+  sharpness.apply()
   renderer.setSize(window.innerWidth, window.innerHeight)
   aim()
 }
@@ -115,6 +133,7 @@ window.addEventListener('resize', resize)
 resize()
 
 const sky = new Sky(scene, camera)
+scene.matrixWorldAutoUpdate = false
 
 // Dev switches: ?fresh ignores the save, ?money=N, ?events for frequent events, ?speed=N, ?ff=seconds,
 // ?panel=build, ?levels=max, ?ports=2 owns every port, ?port=1 starts on the second one, ?wide shows the whole
@@ -191,6 +210,8 @@ interface World {
   art: Art | null
   harbor: Harbor
   terminal: Terminal
+  // What is drawn many at a time: the machines, the trucks on the road (which are cut off at the tunnel) and the gulls.
+  crowds: Crowd[]
   // The town and the goods yard as they were last drawn.
   grown: Record<TownId | GoodsId, number>
 }
@@ -223,18 +244,28 @@ function open(port: Port): World {
     fx.stamp(at, document.getElementById('permits')!, () => ui.stamped())
     if (game.sound && bonus > 0) (bonus >= WINDFALL ? windfall : payout)()
   }
-  const world: World = { port, root, water, life, art, harbor, terminal, grown: { ...port.scenery } }
+  const world: World = { port, root, water, life, art, harbor, terminal, crowds: [terminal.group, terminal.roadside, life.group].map((group) => new Crowd(group)), grown: { ...port.scenery } }
   worlds.push(world)
-  scene.add(root)
   return world
 }
 const worldOf = (port: Port) => worlds.find((world) => world.port === port)!
+// The others are taken out of the scene altogether, or finding out where everything in them stands would take longer than
+// drawing the one that is shown.
 function show(): void {
-  for (const world of worlds) world.root.visible = world.port === game.port
+  for (const world of worlds) {
+    if (world.port === game.port) scene.add(world.root)
+    else world.root.removeFromParent()
+  }
+  hush(false)
+}
+// Leaves out what is only for the eye: everywhere while the game races, and always in the ports out of sight.
+function hush(racing: boolean): void {
+  for (const world of worlds) world.water.calm = world.terminal.hasty = racing || world.port !== game.port
 }
 
 for (const port of game.owned) open(port)
 show()
+if (game.sound) ready()
 scene.add(city.group)
 // ?typhoon=<seconds> brings the next typhoon at the port on screen that near, for looking at it.
 if (params.has('typhoon')) worldOf(game.port).terminal.hasten(Number(params.get('typhoon')))
@@ -268,7 +299,7 @@ function rush(seconds: number, budget = Infinity): number {
   const began = performance.now()
   const effects = fx.enabled
   fx.enabled = false
-  for (const world of worlds) world.water.calm = world.terminal.hasty = true
+  hush(true)
   let done = 0
   let last = false
   while (!last && seconds - done > 1e-6) {
@@ -276,10 +307,10 @@ function rush(seconds: number, budget = Infinity): number {
     done += dt
     // The last step before the frame is a whole one, so that blueprints and the like are up to date.
     last = seconds - done <= 1e-6 || performance.now() - began >= budget
-    if (last) for (const world of worlds) world.water.calm = world.terminal.hasty = false
+    if (last) hush(false)
     if (step(dt)) unsaved = true
   }
-  for (const world of worlds) world.water.calm = world.terminal.hasty = false
+  hush(false)
   fx.enabled = effects
   if (unsaved && began - savedAt > SAVE_GAP) {
     savedAt = began
@@ -319,6 +350,7 @@ function scenery(dt: number, played = dt): void {
   here.water.update(dt)
   here.water.dredge(here.terminal.depth)
   here.harbor.dredge(here.terminal.depth)
+  here.harbor.far.visible = overlooks(BANK.shore, 0.4)
   here.life.update(dt, sky.night)
   const { town } = here.harbor
   const steps = here.port.scenery
@@ -348,6 +380,8 @@ function scenery(dt: number, played = dt): void {
 
 // Dragging the world slides the close view along the quay. A press on the water also leaves a ripple.
 const raycaster = new THREE.Raycaster()
+raycaster.layers.enable(STAND_IN)
+raycaster.layers.enable(SMALL)
 const surface = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 const hit = new THREE.Vector3()
 function splash(e: PointerEvent): void {
@@ -382,6 +416,9 @@ canvas.addEventListener('pointerdown', (e) => {
 })
 // Where the pointer is over the world. What lies under it is looked up once a frame, not on every mouse event.
 let pointer: { x: number; y: number } | null = null
+// While it rests, things pass under it: it is looked up again now and then.
+let looked: { x: number; y: number } | null = null
+let since = 0
 function under(x: number, y: number): Target | null {
   raycaster.setFromCamera(new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1), camera)
   return worldOf(game.port).terminal.pick(raycaster)
@@ -440,6 +477,8 @@ const pipeline = new THREE.RenderPipeline(renderer)
 // picture proper and the two would then share one list of things to draw.
 const solid = new THREE.PerspectiveCamera()
 const depthPass = pass(scene, solid, { samples: 0 })
+// Half the sharpness of the picture is plenty for a soft shade, and a quarter of the work.
+depthPass.setResolutionScale(0.5)
 depthPass.setMRT(mrt({ output: normalView }))
 const crevices = ao(depthPass.getTextureNode('depth'), depthPass.getTextureNode(), camera)
 crevices.radius.value = LIGHT.contactRadius
@@ -448,7 +487,23 @@ crevices.resolutionScale = 0.5
 const scenePass = pass(scene, camera)
 scenePass.contextNode = builtinAOContext(crevices.getTextureNode().sample(screenUV).r)
 pipeline.outputNode = scenePass
-const draw = params.has('flat') ? () => renderer.render(scene, camera) : () => {
+// Shadows and contact shading change little from one frame to the next, so they take turns: each is drawn afresh every
+// other frame. When the view moves the shading is needed every time, or it would trail behind; when time races, the shadows are.
+const due = { shade: true, turn: false }
+for (const node of [depthPass, crevices] as { updateBefore: (frame: THREE.NodeFrame) => unknown }[]) {
+  const run = node.updateBefore.bind(node)
+  node.updateBefore = (frame) => (due.shade ? run(frame) : undefined)
+}
+const from = new THREE.Vector3()
+function draw(): void {
+  // Once for the whole frame: the renderer would do it again for each of the pictures it takes.
+  scene.updateMatrixWorld()
+  for (const crowd of worldOf(game.port).crowds) crowd.update(cam.x, (cam.tall * camera.aspect) / 2)
+  due.turn = !due.turn
+  if (due.turn || game.speed > 1) sky.sun.shadow.needsUpdate = true
+  if (params.has('flat')) return void renderer.render(scene, camera)
+  due.shade = !due.turn || from.distanceToSquared(camera.position) > 1e-8
+  from.copy(camera.position)
   solid.copy(camera, false)
   solid.layers.set(0)
   pipeline.render()
@@ -501,7 +556,8 @@ const ui = new UI(game, events, fx, {
   terminal: (port) => worlds.find((world) => world.port === port)?.terminal ?? null,
   travel,
   opened: (port) => {
-    open(port).root.visible = false
+    open(port)
+    hush(false)
     travel(game.ports.indexOf(port))
   },
   // The player has picked where to start: the harbour behind the choice makes way for theirs.
@@ -527,9 +583,12 @@ const ui = new UI(game, events, fx, {
 }, { open: params.get('panel'), hover: params.get('hover'), pick: params.get('pick'), alerts: !fresh })
 fx.enabled = true
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+// The view is being dragged or is on its way somewhere.
+let moving = false
 // Brings the camera this much of the way to where it belongs.
 function approach(share: number): void {
   const to = goal(ui.look)
+  moving = held !== null || Math.abs(to.x - cam.x) > cam.tall * 0.002 || Math.abs(to.tall / cam.tall - 1) > 0.002
   for (const key of ['x', 'tall', 'shift'] as const) cam[key] += (to[key] - cam[key]) * share
   aim()
 }
@@ -577,13 +636,19 @@ if (params.has('fps')) {
 }
 
 if (params.has('speed')) game.speed = Number(params.get('speed'))
+const perf = params.has('perf') ? new Perf(renderer, Number(params.get('perf')), Number(params.get('perfs') ?? 8), () => ({ ...renderer.info.memory })) : null
+// For poking at the scene from the console while it is measured.
+if (perf) Object.assign(window, { harbor: { THREE, scene, renderer, camera, worlds, city, sky } })
 let last = performance.now()
 // The time of day at the last frame. The frame clock may stand still while the computer sleeps, but this does not.
 let seen = Date.now()
 renderer.setAnimationLoop((now) => {
   const elapsed = (now - last) / 1000
-  if (elapsed < FRAME - 0.002 || document.hidden) return
+  // Thirty pictures a second is plenty for ships and cranes, but not for the whole view going by.
+  if (elapsed < (moving ? FRAME / 2 : FRAME) - 0.002 || document.hidden) return
   last = now
+  const began = performance.now()
+  perf?.begin()
   // Time with no frames at all, because the computer slept or the strip was hidden, counts as the game being closed.
   const gone = (Date.now() - seen) / 1000
   seen = Date.now()
@@ -593,15 +658,23 @@ renderer.setAnimationLoop((now) => {
     save()
   }
   const moment = Math.min(elapsed, 0.05)
-  if (game.speed === 1) update(moment)
+  if (game.speed === 1) {
+    if (step(moment)) save()
+    perf?.mark('play')
+    scenery(moment)
+  }
   else {
     const played = rush(moment * game.speed, BUDGET)
     ui.pace(played, elapsed)
+    perf?.mark('play')
     scenery(moment, played)
   }
+  perf?.mark('scene')
   ui.frame(elapsed)
   fx.locate(worldOf(game.port).terminal.previewSpot)
-  if (pointer && held === null) {
+  if (pointer && held === null && (pointer !== looked || ++since > 4)) {
+    looked = pointer
+    since = 0
     const target = under(pointer.x, pointer.y)
     const thing = city.hit(raycaster)
     ui.point(thing || (target?.kind === 'town' && city.here) ? null : target, pointer.x, pointer.y)
@@ -609,5 +682,9 @@ renderer.setAnimationLoop((now) => {
     canvas.style.cursor = target || thing ? 'pointer' : closeUp() ? 'grab' : 'default'
   }
   approach(calm ? 1 : 1 - Math.exp(-elapsed * 6.5))
+  perf?.mark('ui')
   draw()
+  perf?.mark('draw')
+  perf?.end()
+  if (!moving && game.speed === 1) sharpness.frame(elapsed, (performance.now() - began) / 1000)
 })

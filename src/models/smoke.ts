@@ -27,6 +27,9 @@ export class Smoke {
   }
 
   update(dt: number): void {
+    // Nothing in the air, nothing to do.
+    this.mesh.visible = this.puffs.some((puff) => puff.age < LIFE)
+    if (!this.mesh.visible) return
     this.puffs.forEach((puff, i) => {
       puff.age = Math.min(LIFE, puff.age + dt)
       const t = puff.age / LIFE

@@ -6,8 +6,15 @@ import { C } from './style'
 
 // Things with no body (the backdrop, rain, glows) are drawn on this layer, which contact shading and the pointer leave out.
 export const AIR = 1
+// Small things that throw no shadow (panes, lamps, trimmings). Contact shading leaves them out too.
+export const SMALL = 3
 // How dark it is, from 0 to 1.
 export const dark = uniform(0)
+// By day the glows are nothing at all, and are not drawn either.
+export function darken(how: number): void {
+  dark.value = how
+  if (soft) soft.visible = how > 0.002
+}
 
 // A lamp as `fuse()` notes it down: where it is, how big, and its colour.
 export type Lamp = [x: number, y: number, z: number, r: number, color: string]

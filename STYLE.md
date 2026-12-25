@@ -6,7 +6,7 @@ Colour and shape values live in `src/style.ts`. This file explains the rules beh
 ## Principles
 
 1. **Soft, never sharp.** Every solid has rounded or bevelled edges. No raw boxes, no hard 90° corners on props.
-2. **Matte clay, not metal.** Surfaces are flat, rough paint. No textures, no noise, no metalness. Detail comes from shape and colour blocks.
+2. **Matte clay, not metal.** Surfaces are flat, rough paint. No textures, no noise, no metalness (the light net on Málaga's sea floor, baked from a formula, is the one exception). Detail comes from shape and colour blocks.
 3. **Candy on paper.** Saturated props sit on a warm paper background and warm neutrals, so the colourful things are the things that matter: containers, ships, cranes.
 4. **A cut diorama.** The world is a block sliced flat at its sides. Cut faces show cross-sections (soil bands, the jelly sea).
 5. **Readable at strip size.** The game runs in a strip about 280 px tall. Anything the player must read is at least ~12 px on screen; decoration can be smaller.
@@ -121,7 +121,10 @@ which bakes it into a few meshes; only parts that move on their own stay separat
 - Contact shading darkens the crevices where surfaces meet (`LIGHT.contactRadius`, `LIGHT.contactStrength`).
   It only dims the sky's light, never the sun, so it stays soft. Keep it subtle: it should be missed when off,
   not noticed when on.
-- Render at the screen's full device pixel ratio with 4x anti-aliasing.
+- Render at the screen's full device pixel ratio with 4x anti-aliasing. A machine that cannot keep up gets three quarters or
+  half of it by itself (`src/sharpness.ts`): check a new thing at `sharp=.5` too.
+- Triangles are for edges the player can see. Something two pixels across needs eight faces, not a hundred (`detail.light` in
+  `src/malaga/fine.ts` is for things seen from afar), and `kit.ts` picks the steps of a rounded edge by its size.
 - Neutral tone mapping, so the candy colours are not washed out.
 - Camera: near-orthographic (12° field of view), looking from the front about 24° above horizontal. The close view shows about
   13 units of the quay and is the scale everything is designed for; the whole-port view is for finding your way.

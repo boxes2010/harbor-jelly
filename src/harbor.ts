@@ -14,7 +14,7 @@ import { AISLES, BLOCK_PITCH, YARD, YARD_SIZE } from './sim/yard'
 import { artOf, type Art } from './malaga/art'
 import { Inlay, submerge } from './malaga/art/inlay'
 import { BANK, DIG } from './seabed'
-import { COAST, car, coast, farShore } from './shore'
+import { COAST, LENGTHS, car, coast, farShore } from './shore'
 import { C, FINISH } from './style'
 
 export type { Floater }
@@ -33,6 +33,8 @@ export interface Harbor {
   floaters: Floater[]
   // The bottom of the channel, which goes down as it is dredged.
   dredge: (level: number) => void
+  // The land across the water.
+  far: THREE.Group
 }
 
 const LENGTH = BLOCK.x1 - BLOCK.x0
@@ -372,7 +374,8 @@ export function buildHarbor(def: PortDef): Harbor {
   const sand = art?.skin.sand ?? C.sand
   const floor = new THREE.Group()
   floor.add(slab(BLOCK.x0 - COAST, BLOCK.x1 + COAST, SEABED - 0.05, SEABED, QUAY_Z - 0.1, BANK.shelf - 0.02, sand))
-  group.add(bottom, farShore(style, sand))
+  const { bank, land } = farShore(style, sand)
+  group.add(bottom, bank, land)
   still.add(coast(style, art?.skin.coping ?? C.stone, art?.skin.yard ?? C.asphalt))
   if (art) {
     const wall = new Inlay('wall', QUAY_Z + 0.003)
@@ -385,11 +388,11 @@ export function buildHarbor(def: PortDef): Harbor {
     art.wall(front, TERMINAL_X1, BLOCK.x1)
     art.apron(apron)
     art.bed(bed, sunk, live)
-    bottom.add(submerge(fuse(sunk)), bed.build(true), live)
+    bottom.add(submerge(fuse(sunk, LENGTHS)), bed.build(true), live)
     group.add(wall.build(true), front.build(true), apron.build())
   } else seabed(bottom, floor)
-  bottom.add(fuse(floor))
-  const fixed = fuse(still)
+  bottom.add(fuse(floor, LENGTHS))
+  const fixed = fuse(still, LENGTHS)
   const shine = gleam(fixed, { floor: QUAY_TOP })
   if (shine) fixed.add(shine)
   group.add(fixed, ...BERTH_X.map((_, berth) => numeral(berth, art ? 0.004 : 0.001)))
@@ -408,5 +411,5 @@ export function buildHarbor(def: PortDef): Harbor {
     object.scale.setScalar(0.8)
     floaters.push({ object, x, z: BLOCK.z1 - 0.025, span: 0.04 })
   }
-  return { group, floaters, town, dredge: (level) => void (bottom.position.y = -level * DIG) }
+  return { group, floaters, town, far: land, dredge: (level) => void (bottom.position.y = -level * DIG) }
 }

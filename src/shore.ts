@@ -8,6 +8,8 @@ import { C } from './style'
 
 // How far the coast runs on past the ends of the block, and the far shore back from the water.
 export const COAST = 6
+// What runs the whole length of the port is made in lengths of so many units, and only those on screen are drawn.
+export const LENGTHS = 4
 const INLAND = 11
 const X0 = BLOCK.x0 - COAST
 const X1 = BLOCK.x1 + COAST
@@ -36,13 +38,15 @@ export function car(color: string, x: number, y: number, z: number, turn = 0): T
   return g
 }
 
-export function tree(kind: Country['tree'], x: number, y: number, z: number, h: number, chance: () => number): THREE.Group {
+// `far` ones are only ever seen small, and are made from a third as many faces.
+export function tree(kind: Country['tree'], x: number, y: number, z: number, h: number, chance: () => number, far = false): THREE.Group {
   const g = new THREE.Group()
+  const [round, high] = far ? [7, 5] : [10, 8]
   if (kind === 'palm') {
     g.add(cyl(0.008, 0.013, h, C.timber, 0, h / 2, 0, 6))
     for (let i = 0; i < 6; i++) {
       const turn = (i / 6) * Math.PI * 2 + chance()
-      const frond = new THREE.Mesh(new THREE.SphereGeometry(h * 0.24, 8, 6), mat(i % 2 ? C.leaf : C.leafLight))
+      const frond = new THREE.Mesh(new THREE.SphereGeometry(h * 0.24, far ? 5 : 8, far ? 4 : 6), mat(i % 2 ? C.leaf : C.leafLight))
       frond.position.set(Math.cos(turn) * h * 0.22, h * 0.97, Math.sin(turn) * h * 0.22)
       frond.scale.set(1, 0.24, 0.4)
       frond.rotation.set(0, -turn, -0.4, 'YXZ')
@@ -50,11 +54,11 @@ export function tree(kind: Country['tree'], x: number, y: number, z: number, h: 
     }
   } else if (kind === 'pine') {
     g.add(cyl(0.01, 0.014, h * 0.3, C.timberDark, 0, h * 0.15, 0, 6))
-    for (let i = 0; i < 3; i++) g.add(cone(h * (0.26 - i * 0.055), h * 0.42, i % 2 ? C.weed : C.moss, 0, h * (0.4 + i * 0.21), 0, 9))
+    for (let i = 0; i < 3; i++) g.add(cone(h * (0.26 - i * 0.055), h * 0.42, i % 2 ? C.weed : C.moss, 0, h * (0.4 + i * 0.21), 0, far ? 7 : 9))
   } else {
     g.add(cyl(0.01, 0.015, h * 0.45, C.timber, 0, h * 0.22, 0, 6))
     for (const [dx, dy, r, c] of [[0, 0.66, 0.34, C.leaf], [0.2, 0.55, 0.23, C.leafLight], [-0.18, 0.78, 0.2, C.leafLight]] as const) {
-      const crown = new THREE.Mesh(new THREE.SphereGeometry(h * r, 10, 8), mat(c))
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(h * r, round, high), mat(c))
       crown.position.set(dx * h, dy * h, 0)
       g.add(crown)
     }
@@ -86,15 +90,17 @@ function house(country: Country, w: number, h: number, d: number, chance: () => 
   return g
 }
 
-const made = new Map<Look, THREE.Group>()
+const made = new Map<Look, { bank: THREE.Group; land: THREE.Group }>()
 // The bank past the channel and everything beyond the water, made once for each kind of country. `sand` is what the
 // bottom of the sea is painted with.
-export function farShore(look: Look, sand: string): THREE.Group {
+// Returns the bank and the land by themselves: the close view looks down in front of the land, which is then left out.
+export function farShore(look: Look, sand: string): { bank: THREE.Group; land: THREE.Group } {
   const done = made.get(look)
-  if (done) return done.clone()
+  if (done) return { bank: done.bank.clone(), land: done.land.clone() }
   const country = COUNTRIES[look]
   const chance = rand(301 + Object.keys(COUNTRIES).indexOf(look))
-  const g = new THREE.Group()
+  const bank = new THREE.Group()
+  let g = bank
 
   // The bank's own edge hides its side from here. A line of stones marks it, which stands out as the channel deepens.
   g.add(slab(X0, X1, FOOT, SEABED, BANK.edge, BANK.shelf, sand))
@@ -115,6 +121,7 @@ export function farShore(look: Look, sand: string): THREE.Group {
   }
   strip(BANK.shelf, BANK.beach, sand)
   strip(BANK.beach, BANK.shore, country.sand)
+  const land = (g = new THREE.Group())
   g.add(slab(X0, X1, -0.1, 0.022, BANK.shore, 3.5, country.sand), slab(X0, X1, -0.1, LAND_Y, 3.5, INLAND, country.land))
   g.add(rbox(X1 - X0, 0.035, 0.03, C.cream, (X0 + X1) / 2, LAND_Y, 3.5, 0.008))
   g.add(slab(X0, X1, LAND_Y, LAND_Y + 0.004, 3.52, 3.68, C.cobble), slab(X0, X1, LAND_Y, LAND_Y + 0.004, 3.68, 3.93, country.road))
@@ -152,7 +159,7 @@ export function farShore(look: Look, sand: string): THREE.Group {
   }
   // Trees, lamps and parked cars along the front.
   for (let x = X0 + 0.4; x < X1; x += 0.75) {
-    g.add(tree(country.tree, x, LAND_Y, 3.6, 0.2 + chance() * 0.08, chance))
+    g.add(tree(country.tree, x, LAND_Y, 3.6, 0.2 + chance() * 0.08, chance, true))
     if (chance() < 0.6) g.add(cyl(0.005, 0.008, 0.2, C.iron, x + 0.37, LAND_Y + 0.1, 3.6, 5), bulb(0.016, C.lampWarm, x + 0.37, LAND_Y + 0.21, 3.6))
     if (chance() < 0.55) g.add(car(PAINTS[Math.floor(chance() * 7)], x + 0.2, LAND_Y + 0.004, 3.9))
   }
@@ -164,7 +171,7 @@ export function farShore(look: Look, sand: string): THREE.Group {
       const w = 0.3 + chance() * 0.26
       if (chance() < 0.2 + row * 0.055) {
         if (chance() < 0.45) g.add(slab(x, x + w + 0.25, LAND_Y, LAND_Y + 0.005, z - 0.2, z + 0.2, country.field))
-        for (let k = 0; k < 3; k++) g.add(tree(chance() < 0.7 ? 'round' : country.tree, x + 0.08 + k * 0.17, LAND_Y, z + (chance() - 0.5) * 0.3, 0.17 + chance() * 0.12, chance))
+        for (let k = 0; k < 3; k++) g.add(tree(chance() < 0.7 ? 'round' : country.tree, x + 0.08 + k * 0.17, LAND_Y, z + (chance() - 0.5) * 0.3, 0.17 + chance() * 0.12, chance, true))
         x += w + 0.3
         continue
       }
@@ -175,9 +182,9 @@ export function farShore(look: Look, sand: string): THREE.Group {
       x += w + (chance() < 0.55 ? 0.03 : 0.16)
     }
   }
-  const all = fuse(g)
+  const all = { bank: fuse(bank, LENGTHS), land: fuse(land, LENGTHS * 2) }
   made.set(look, all)
-  return all.clone()
+  return { bank: all.bank.clone(), land: all.land.clone() }
 }
 
 // The coast to either side: the same quay at the west, going over into rocks and trees, and the headland at the east,

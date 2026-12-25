@@ -1,7 +1,8 @@
 import type * as THREE from 'three/webgpu'
 import { SEAL } from './icons'
 
-const dollars = (n: number) => `$${Math.round(n).toLocaleString()}`
+const figures = new Intl.NumberFormat()
+const dollars = (n: number) => `$${figures.format(Math.round(n))}`
 // Bonuses from this size up are celebrated: written in gold, counted up, with a shower of coins.
 export const WINDFALL = 1500
 const HUGE = 5000

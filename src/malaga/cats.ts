@@ -3,15 +3,16 @@ import * as THREE from 'three/webgpu'
 import { rbox } from '../kit'
 import { C } from '../style'
 import type { Design } from './homes'
-import { bead, bit, column, curve, figure, lathe, made, pierced, sheet, tube, type P2, type P3 } from './fine'
+import { bead, bit, column, curve, detail, figure, lathe, made, pierced, sheet, tube, type P2, type P3 } from './fine'
 import { at, body, group, type Model, type Paint } from './parts'
 import { Soft, type Lump } from './soft'
 
 const pair = (make: (side: number) => Lump): Lump[] => [make(-1), make(1)]
 const TAIL: P3[] = [[5, 6, -12], [14, 4.6, -13], [22.5, 7, -9], [26.5, 14.5, -6], [26, 23.5, -5], [22, 31, -5], [22.6, 38, -4.4], [27, 42.5, -3.6]]
-let sculpted: Soft | null = null
+// Once finely, for the page of its own, and once in a quarter of the faces for the street.
+const sculpted: Record<'fine' | 'light', Soft | null> = { fine: null, light: null }
 // In thousandths, sitting on y = 0 and looking along z.
-const cat = (): Soft => (sculpted ??= new Soft([
+const cat = (): Soft => (sculpted[detail.light ? 'light' : 'fine'] ??= new Soft([
   { a: [0, 14, -4.5], s: [14.6, 13.4, 14] },
   { a: [0, 25, -0.5], s: [11, 15, 10.2], k: 8 },
   { a: [0, 28.5, 4.6], s: [8.6, 9, 6.6], k: 6 },
@@ -28,7 +29,7 @@ const cat = (): Soft => (sculpted ??= new Soft([
   { a: [0, 50, 14.2], s: [2.8, 4.4, 2.6], k: 4 },
   ...pair((s) => ({ a: [s * 9, 58, 2], b: [s * 12.6, 74, 0.8], r: 7, r2: 0.35, s: [1, 1, 0.52], k: 2.4 })),
   ...TAIL.slice(1).map((b, k): Lump => ({ a: TAIL[k], b, r: 3.7 - k * 0.08, r2: 3.62 - k * 0.08, k: k ? 1.4 : 5 })),
-], [-25, -2, -21], [33, 76, 22], 1.25))
+], [-25, -2, -21], [33, 76, 22], detail.light ? 2.5 : 1.25))
 
 const fur = (wall: string, trim: string, roof: string = C.green): Paint => ({ wall, trim, roof })
 interface Coat {
@@ -99,6 +100,8 @@ function dressed(p: Paint, o: Coat = {}, ...things: Parameters<typeof group>): M
       const [x, y] = [s * (9.7 + u * 2.6 + (v - 0.5) * 6.4 * (1 - u) ** 0.85), 60.6 + u * 9.4 + Math.sin(v * Math.PI) * -1.2 * (1 - u)]
       return soft.front(x, y, 0.12)
     }, 6, 8, C.pink))
+    // The rest is finer than a hair from across the harbour.
+    if (detail.light) continue
     // Mouth and whiskers.
     g.add(tube([[0, 45.9], [s * 0.9, 44.6], [s * 2.5, 44], [s * 4, 44.8]].map(([x, y]) => soft.front(x, y, 0.05)), 0.3, dark ? C.slate : C.timberDark, 12, 5))
     for (const [k, [y, lift]] of ([[46.9, 1.8], [45.7, 0], [44.7, -1.8]] as P2[]).entries()) {

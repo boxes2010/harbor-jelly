@@ -1,7 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { normalLocal, positionLocal, uniform } from 'three/tsl'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { BOX_GEO } from '../kit'
 import { C } from '../style'
 
 // Blueprint look: a pale see-through body inside a bright outline.
@@ -64,6 +63,7 @@ export function blueprint(source: THREE.Object3D, overlay: boolean): THREE.Objec
     mesh.material = overlay ? fills.overlay : fills.solid
     mesh.castShadow = false
     mesh.receiveShadow = false
+    mesh.layers.set(0)
     if (overlay) mesh.renderOrder = 999
     rim(mesh, overlay)
   }
@@ -72,7 +72,7 @@ export function blueprint(source: THREE.Object3D, overlay: boolean): THREE.Objec
 
 // Outlines a machine that already exists. Returns the outlines so they can be taken off again.
 export function outline(object: THREE.Object3D): THREE.Mesh[] {
-  return meshesOf(object).filter((mesh) => mesh.geometry !== BOX_GEO).map((mesh) => rim(mesh, false))
+  return meshesOf(object).filter((mesh) => mesh.userData.color === undefined).map((mesh) => rim(mesh, false))
 }
 
 export function pulse(time: number): void {

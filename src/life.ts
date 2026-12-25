@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { vertexColor } from 'three/tsl'
-import { BLOCK, QUAY_Z, SEABED, ball, mat, rand, smooth } from './kit'
+import { BLOCK, QUAY_Z, SEABED, ball, fuse, mat, rand, smooth } from './kit'
 import type { Art } from './malaga/art'
 import { C } from './style'
 
@@ -20,7 +20,8 @@ export class Life {
   readonly group = new THREE.Group()
   private schools: School[] = []
   private gulls: { body: THREE.Group; wings: THREE.Mesh[]; cx: number; r: number; phase: number; y: number }[] = []
-  private jellies: { mesh: THREE.Mesh; x: number; z: number; phase: number }[] = []
+  private jellies: { x: number; z: number; phase: number }[] = []
+  private bells: THREE.InstancedMesh
   private time = 0
   private dummy = new THREE.Object3D()
 
@@ -50,25 +51,25 @@ export class Life {
     }
 
     const bell = new THREE.SphereGeometry(0.028, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2)
-    for (let i = 0; i < 8; i++) {
-      const mesh = new THREE.Mesh(bell, new THREE.MeshStandardMaterial({
-        color: C.jellyBell, emissive: C.jellyGlow, emissiveIntensity: 0.25, roughness: 0.3, side: THREE.DoubleSide,
-      }))
-      this.jellies.push({ mesh, x: -12.4 + i * 2.7, z: 0.75 + random() * 0.2, phase: random() * 6 })
-      this.group.add(mesh)
-    }
+    this.bells = new THREE.InstancedMesh(bell, new THREE.MeshStandardMaterial({
+      color: C.jellyBell, emissive: C.jellyGlow, emissiveIntensity: 0.25, roughness: 0.3, side: THREE.DoubleSide,
+    }), 8)
+    this.bells.frustumCulled = false
+    this.group.add(this.bells)
+    for (let i = 0; i < 8; i++) this.jellies.push({ x: -12.4 + i * 2.7, z: 0.75 + random() * 0.2, phase: random() * 6 })
 
-    const wingGeo = new THREE.BoxGeometry(0.012, 0.003, 0.05)
-    wingGeo.translate(0, 0, 0.025)
+    const feather = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.003, 0.05).translate(0, 0, 0.025), mat(C.gullGrey))
+    feather.castShadow = true
+    const plumage = ball(0.012, C.white)
+    plumage.scale.set(1.8, 0.9, 0.9)
+    const [torso, wingModel] = [plumage, feather].map((part) => fuse(new THREE.Group().add(part)).children[0] as THREE.Mesh)
     for (let i = 0; i < 10; i++) {
       const body = new THREE.Group()
-      const torso = ball(0.012, C.white)
-      torso.scale.set(1.8, 0.9, 0.9)
-      body.add(torso)
+      body.add(torso.clone())
       const wings = [1, -1].map((s) => {
-        const wing = new THREE.Mesh(wingGeo, mat(C.gullGrey))
-        wing.scale.z = s
-        wing.castShadow = true
+        const wing = wingModel.clone()
+        // Turned round and not mirrored, so that all of them can be drawn together.
+        wing.rotation.y = s > 0 ? 0 : Math.PI
         body.add(wing)
         return wing
       })
@@ -105,12 +106,16 @@ export class Life {
       school.mesh.instanceMatrix.needsUpdate = true
     }
 
-    for (const j of this.jellies) {
+    d.rotation.set(0, 0, 0)
+    this.jellies.forEach((j, i) => {
       const pulse = Math.sin(t * 1.6 + j.phase)
-      j.mesh.position.set(j.x + Math.sin(t * 0.07 + j.phase) * 0.6, -0.13 + Math.sin(t * 0.21 + j.phase) * 0.05, j.z)
-      j.mesh.scale.set(1 - pulse * 0.12, 1 + pulse * 0.18, 1 - pulse * 0.12)
-      ;(j.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.25 + night * (0.9 + pulse * 0.25)
-    }
+      d.position.set(j.x + Math.sin(t * 0.07 + j.phase) * 0.6, -0.13 + Math.sin(t * 0.21 + j.phase) * 0.05, j.z)
+      d.scale.set(1 - pulse * 0.12, 1 + pulse * 0.18, 1 - pulse * 0.12)
+      d.updateMatrix()
+      this.bells.setMatrixAt(i, d.matrix)
+    })
+    this.bells.instanceMatrix.needsUpdate = true
+    ;(this.bells.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.25 + night * 0.9
 
     const gone = smooth((night - 0.45) / 0.4)
     for (const g of this.gulls) {
@@ -119,8 +124,7 @@ export class Life {
       g.body.position.set(g.cx + Math.cos(a) * g.r * 1.6, g.y + Math.sin(a * 0.7) * 0.05 + gone * 1.2, -0.3 + Math.sin(a) * g.r)
       g.body.rotation.set(0.25, -a - Math.PI / 2, 0, 'YXZ')
       const flap = Math.sin(t * 7 + g.phase) * 0.5
-      g.wings[0].rotation.x = -flap
-      g.wings[1].rotation.x = flap
+      for (const wing of g.wings) wing.rotation.x = -flap
     }
   }
 }

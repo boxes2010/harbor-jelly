@@ -172,7 +172,7 @@ export const LIGHT = {
   sunIntensity: 2.6,
   skyIntensity: 0.9,
   environmentIntensity: 0.55,
-  shadowRadius: 4,
+  shadowRadius: 3,
   contactRadius: 0.12,
   contactStrength: 1.7,
 }

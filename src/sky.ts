@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu'
 import { attribute, color, float, fog, instanceIndex, mix, normalView, positionLocal, positionViewDirection, positionWorld, screenUV, smoothstep, time, uniform, userData, varying, vec3, vertexColor } from 'three/tsl'
-import { AIR } from './gleam'
+import { AIR, SMALL } from './gleam'
 import { HORIZONS } from './horizon'
 import { BLOCK, QUAY_Z, TOWN_Z0, nightfall, rand, smooth } from './kit'
 import { artOf, type Art } from './malaga/art'
@@ -140,7 +140,7 @@ export class Sky {
   private starField: THREE.InstancedMesh
   private bigStars: THREE.InstancedMesh
   // The land behind each port, made when it is first seen, and how plainly it shows through the weather.
-  private lands = new Map<Look | Art, THREE.Mesh>()
+  private lands = new Map<Look | Art, THREE.Group>()
   private distance = uniform(1)
   // The light on everything back here: where it comes from, as the camera sees it, and its colour in the light and in the shade.
   private aim = uniform(new THREE.Vector3(0, 0, 1))
@@ -173,7 +173,9 @@ export class Sky {
     const { sun } = this
     sun.target.position.copy(this.centre)
     sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 8192)
+    // `main.ts` says when it is drawn again: every other frame, and at once when it is to cover another stretch.
+    sun.shadow.autoUpdate = false
+    sun.shadow.mapSize.set(1536, 6144)
     // The block's long side runs up the shadow map, so it is all covered wherever the sun stands.
     sun.shadow.camera.up.set(1, 0, 0)
     sun.shadow.camera.near = 2
@@ -294,11 +296,11 @@ export class Sky {
 
     const sparks = solid(tint.mul(mix(float(0.8), float(1.15), facing)), userData('presence', 'float') as unknown as THREE.Node<'float'>)
     const lights = (sun: THREE.Group, moon: THREE.Group, colors: [string, string][] = []): Lights => {
-      const heads = colors.map((pair) => bake(burst(pair)))
+      const heads = colors.map((pair) => bake(burst(pair))[0])
       const set: Lights = {
-        sun: pin(new THREE.Mesh(bake(sun), sugar), DEPTH.sun), moon: pin(new THREE.Mesh(bake(moon), chalk), DEPTH.sun),
+        sun: pin(new THREE.Mesh(bake(sun)[0], sugar), DEPTH.sun), moon: pin(new THREE.Mesh(bake(moon)[0], chalk), DEPTH.sun),
         shells: heads.length ? Array.from({ length: SHELLS }, (_, k): Shell => ({
-          heads: heads.map((head) => pin(new THREE.Mesh(head, sparks), DEPTH.burst)), rocket: pin(new THREE.Mesh(bake(rocket(colors[k % colors.length][0])), sparks), DEPTH.burst),
+          heads: heads.map((head) => pin(new THREE.Mesh(head, sparks), DEPTH.burst)), rocket: pin(new THREE.Mesh(bake(rocket(colors[k % colors.length][0]))[0], sparks), DEPTH.burst),
           lit: -99, wait: k * 1.1, x: 0, y: 0, size: 0, head: 0,
         })) : [],
       }
@@ -315,6 +317,7 @@ export class Sky {
     this.backdrop.scale.setScalar(2 * BACK * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)))
     camera.add(this.backdrop)
     camera.layers.enable(AIR)
+    camera.layers.enable(SMALL)
     scene.add(camera)
 
     const drop = new THREE.PlaneGeometry(0.0034, 1).translate(0, 0.5, 0)
@@ -328,13 +331,16 @@ export class Sky {
     scene.add(this.rain)
   }
 
-  // The land behind a port, as one mesh however much stands on it.
-  private landOf(key: Look | Art, make: () => THREE.Group): THREE.Mesh {
+  // The land behind a port, in a few meshes however much stands on it. It runs on well past the edges of most screens.
+  private landOf(key: Look | Art, make: () => THREE.Group): THREE.Group {
     let land = this.lands.get(key)
     if (!land) {
-      land = new THREE.Mesh(bake(make()), this.clay)
-      land.frustumCulled = false
-      land.layers.set(AIR)
+      land = new THREE.Group()
+      for (const part of bake(make(), 2)) {
+        const mesh = new THREE.Mesh(part, this.clay)
+        mesh.layers.set(AIR)
+        land.add(mesh)
+      }
       land.rotation.x = TILT
       this.lands.set(key, land)
       this.backdrop.add(land)
@@ -418,6 +424,7 @@ export class Sky {
     }
     // The shadow map covers what is on screen, moved along in steps so that the edges of the shadows do not crawl.
     const wide = view.span / 2 + 2 > NEAR_SHADOW
+    const before = this.centre.x
     this.centre.x = wide ? (BLOCK.x0 + BLOCK.x1) / 2 : Math.round(view.x / 2) * 2
     this.centre.z = wide ? 0.9 : -0.3
     this.sun.target.position.copy(this.centre)
@@ -429,7 +436,9 @@ export class Sky {
       lens.right = wide ? 5.6 : 3
       lens.left = -lens.right
       lens.updateProjectionMatrix()
+      this.sun.shadow.needsUpdate = true
     }
+    if (this.centre.x !== before) this.sun.shadow.needsUpdate = true
     offset.setLength(24).add(this.centre)
 
     // Storm light brings the lamps on as night does.

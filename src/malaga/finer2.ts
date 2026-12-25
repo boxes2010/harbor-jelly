@@ -4,7 +4,7 @@ import { ball, bar, bulb, chip, glow, pane, rand, rbox } from '../kit'
 import { C } from '../style'
 import type { Design } from './homes'
 import {
-  arcade, balustrade, bead, bit, blooms, column, crown, cupola, curve, cypress, feather, figure, flag, hedge, lanternOf, lathe, made, oval, pierced, plate, raceme, rail, scroll, sheet, steps, tree, trimmed, tube, urn,
+  arcade, balustrade, bead, bit, blooms, column, crown, cupola, curve, cypress, feather, figure, flag, hedge, lanternOf, lathe, made, oval, pierced, plate, raceme, rail, scroll, sheet, steps, tree, trimmed, tile, tube, urn,
   type P2, type P3,
 } from './fine'
 import { at, azulejos, body, disc, farolillo, group, lamplight, person, string, type Model, type Paint } from './parts'
@@ -18,7 +18,7 @@ const spin = <T extends THREE.Object3D>(o: T, x = 0, y = 0, z = 0): T => {
 }
 const hoop = (r: number, thick: number, color: string, x: number, y: number, z: number, flat = false, n = 24): THREE.Mesh => at(made(flat ? new THREE.TorusGeometry(r, thick, 5, n).rotateX(Math.PI / 2) : new THREE.TorusGeometry(r, thick, 5, n), color), x, y, z)
 // The eight-pointed star of Andalusian tiles.
-const star = (s: number, h: number, color: string, x: number, y: number, z: number): Model => at(group(bit(s, h, s, color), bit(s, h, s, color, 0, 0, 0, Math.PI / 4)), x, y, z)
+const star = (s: number, h: number, color: string, x: number, y: number, z: number): Model => at(group(tile(s, h, s, color), tile(s, h, s, color, 0, 0, 0, Math.PI / 4)), x, y, z)
 const water = (from: P3, to: P3, high: number, n = 9, r = 0.0011): THREE.Mesh => tube([...Array(n)].map((_, k): P3 => {
   const t = k / (n - 1)
   return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t + Math.sin(t * Math.PI) * high, from[2] + (to[2] - from[2]) * t]
@@ -651,12 +651,12 @@ const promenades: Record<string, Redone> = {
       for (let i = 0; i < COLS; i++) for (let j = 0; j < rows; j++) {
         const [x, z] = [(i + 0.5) * s - LONG / 2, (j - 2) * s]
         const one = (i + j) % 2 === 0
-        g.add(star(s * 0.62, 0.0014, one ? C.signalBlue : C.tealDeep, x, Y + 0.0002, z), star(s * 0.42, 0.0018, C.white, x, Y + 0.0002, z), star(s * 0.25, 0.0022, one ? C.ochre : p.trim, x, Y + 0.0002, z), bit(s * 0.1, 0.0026, s * 0.1, C.white, x, Y + 0.0002, z))
-        if (j < rows - 1) g.add(bit(s * 0.42, 0.0014, s * 0.13, C.ochre, x + s / 2, Y + 0.0002, z + s / 2), bit(s * 0.13, 0.0014, s * 0.42, C.ochre, x + s / 2, Y + 0.0002, z + s / 2), bit(s * 0.12, 0.002, s * 0.12, C.signalBlue, x + s / 2, Y + 0.0002, z + s / 2, Math.PI / 4))
+        g.add(star(s * 0.62, 0.0014, one ? C.signalBlue : C.tealDeep, x, Y + 0.0002, z), star(s * 0.42, 0.0018, C.white, x, Y + 0.0002, z), star(s * 0.25, 0.0022, one ? C.ochre : p.trim, x, Y + 0.0002, z), tile(s * 0.1, 0.0026, s * 0.1, C.white, x, Y + 0.0002, z))
+        if (j < rows - 1) g.add(tile(s * 0.42, 0.0014, s * 0.13, C.ochre, x + s / 2, Y + 0.0002, z + s / 2), tile(s * 0.13, 0.0014, s * 0.42, C.ochre, x + s / 2, Y + 0.0002, z + s / 2), tile(s * 0.12, 0.002, s * 0.12, C.signalBlue, x + s / 2, Y + 0.0002, z + s / 2, Math.PI / 4))
       }
       for (const side of [-1, 1]) {
-        g.add(bit(LONG, 0.0014, 0.0016, C.signalBlue, 0, Y + 0.0004, side * 0.0595))
-        for (let k = 0; k < COLS * 2; k++) g.add(bit(0.006, 0.0014, 0.006, k % 2 ? C.signalBlue : C.ochre, (k + 0.5) * (s / 2) - LONG / 2, Y, side * 0.0628 - side * 0.0008, Math.PI / 4))
+        g.add(tile(LONG, 0.0014, 0.0016, C.signalBlue, 0, Y + 0.0004, side * 0.0595))
+        for (let k = 0; k < COLS * 2; k++) g.add(tile(0.006, 0.0014, 0.006, k % 2 ? C.signalBlue : C.ochre, (k + 0.5) * (s / 2) - LONG / 2, Y, side * 0.0628 - side * 0.0008, Math.PI / 4))
       }
       const random = rand(18)
       const bloom = [p.trim, C.jellyGlow, p.trim, C.jellyBell]
@@ -691,7 +691,7 @@ const promenades: Record<string, Redone> = {
       for (let k = 0; k < 230; k++) {
         const near = [-0.187, 0, 0.187][k % 3] + (random() + random() - 1) * 0.105
         const z = -0.012 + (random() + random() - 1) * 0.056
-        g.add(bit(0.0036, 0.0009, 0.0027, k % 3 ? p.trim : k % 2 ? C.jellyGlow : C.jellyBell, Math.max(-0.276, Math.min(0.276, near)), Y + 0.0017, z, random() * 3))
+        g.add(tile(0.0036, 0.0009, 0.0027, k % 3 ? p.trim : k % 2 ? C.jellyGlow : C.jellyBell, Math.max(-0.276, Math.min(0.276, near)), Y + 0.0017, z, random() * 3))
       }
       return g.add(seat(0.094, -0.044, C.white, C.iron), seat(-0.094, -0.044, C.white, C.iron), person(-0.074, 0.03, C.white, Y), person(-0.054, 0.034, C.signalBlue, Y), at(person(0, 0, C.signalYellow), 0.13, Y, 0.028, 0, 0.72)) as Model
     },

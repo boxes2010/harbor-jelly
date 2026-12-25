@@ -18,6 +18,9 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   `demo` (replays the money effects on a loop), `ports=2` (own every port), `port=1` or `port=shanghai` (own
   that port and start on it), `typhoon=<seconds>` (brings the next typhoon that near),
   `wide` (start on the whole-port view), `x=<n>` (start the close view at that point along the quay),
+  `perf=<seconds>` (once that long has gone by, log one `PERF` line: frame rate, time per frame in the game and on the graphics
+  chip, calls, triangles and memory, over `perfs=<seconds>`; also puts `window.harbor` there to poke at), `gpu=low|high` (which
+  of a laptop's two graphics chips), `sharp=<share>` (holds the sharpness; without it a slow chip lowers it and spoils the comparison),
   `fps=<seconds>` (log the work per frame, once that long has gone by: a full town takes some 15 s to go up), `permits=<n>`, `pick=<kind>:<n>` (as if that thing were clicked: `berth:0`,
   `site:1`, `block:9`, `plot:3`, `tractors`, `gate`, `channel`). `hover` also takes a place: `hover=crane@0`.
   `god` starts in god mode. `zoom=<n>` brings the close view n times nearer, for looking at models (use it with
@@ -314,6 +317,27 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   common look; `sea.ts` is the living bay and `fair.ts` the August fair. Another port gets one by adding it there, except that
   `sky.ts` so far builds only Málaga's. Flat work goes in an `Inlay`, one mesh however many shapes it has. Give each port
   its own art, but ships, cranes, vehicles, boxes and road markings stay the same everywhere.
+
+## Speed
+
+The game runs all day beside other work, so it has to be cheap. It aims at 30 pictures a second, and 60 while the view is dragged.
+On a 2018 laptop's built-in graphics (Intel UHD 630), Málaga with everything built keeps 30 at the sharpness the game picks for it.
+Measure with `perf=` at `town=8&levels=max&goods=8`, on both chips, before and after adding anything big. The work in JavaScript
+is not the whole of it: read the `gpu` figure too.
+
+- `fuse()` gives every painted model one shared material (`PAINT`), so what has the same geometry can be drawn in one go. Never give a
+  model a material of its own for its colour. `fuse(model, n)` cuts a long one into lengths of `n`, so that what is out of view is skipped.
+  A fused model is a `Model`, which the pointer tries part by part.
+- `Crowd` (`src/crowd.ts`) draws all tractors, trucks, cranes and gulls that share a model at once. The originals stay in the scene on
+  the layer `STAND_IN`, which only the pointer sees. A model that is `PAINT` and moves needs nothing more than to be in a crowd's group.
+- Layers: 0 solid things, `AIR` things with no body, `STAND_IN` as above, `SMALL` small things that throw no shadow and that contact shading
+  skips. A new camera or raycaster has to be told which of them it sees.
+- `draw()` in `main.ts` works out where everything stands once a frame. Shadows and contact shading take turns, a frame each, except when
+  the view moves or time races. Ports out of sight are simulated but are not in the scene, and `hush()` spares them what is only for the eye.
+- The water looks through itself once (no transmission) and the net of light is a small baked texture. The far shore's town is drawn
+  only when the view reaches it.
+- Sharpness follows the machine (`src/sharpness.ts`): 1, 3/4 or 1/2, judged over four seconds and remembered. There is no setting for it.
+- Ropes and wires are one stretched unit cylinder (`strand`). Never build geometry, a material or an `Intl.NumberFormat` in a frame.
 
 ## Visual style (mandatory)
 

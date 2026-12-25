@@ -6,7 +6,7 @@ import {
 import { Beam, gleam } from '../gleam'
 import { mill } from './mill'
 import { TOWN, type GoodsId, type Look, type TownId } from '../sim/game'
-import { car as motor, tree as plant } from '../shore'
+import { LENGTHS, car as motor, tree as plant } from '../shore'
 import { C } from '../style'
 import {
   barge, bicycle, bigWheel, bundBlock, canalHouse, carpPole, cityHall, cubeHouses, customsHouse, decoBlock, derrick,
@@ -83,7 +83,7 @@ export class Town {
     const still = new THREE.Group()
     for (const one of here) if (one !== fresh) still.add(one.still)
     for (const mesh of this.joined.children) (mesh as THREE.Mesh).geometry.dispose()
-    this.joined = fuse(still)
+    this.joined = fuse(still, LENGTHS)
     const shine = gleam(this.joined, { floor: QUAY_TOP })
     if (shine) this.joined.add(shine)
     this.floaters = here.flatMap((one) => one.floaters)

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BOX, cyl, stretch } from '../kit'
+import { BOX, stretch, strand } from '../kit'
 import { CRANE_FAMILIES, drivePack, quayCrane, spreader, trolley } from '../models/cranes'
 import { C } from '../style'
 import type { BoxPool } from './boxes'
@@ -69,7 +69,7 @@ export class Crane {
   private falls: THREE.Mesh[] = []
   private frame: THREE.Group
   private boom: THREE.Group
-  private stay = cyl(0.005, 0.005, 1, C.iron, 0, 0, 0, 6)
+  private stay = strand(0.005, C.iron)
   private apex: THREE.Vector3
   private hang: THREE.Vector3
   private drive: THREE.Group | null = null
@@ -86,12 +86,10 @@ export class Crane {
     this.apex = model.apex
     this.hang = model.hang
     this.sy = this.top
-    this.stay.castShadow = false
     g.add(this.frame, this.boom, this.stay, this.trolley, this.spreader)
     if (tier) g.add((this.drive = drivePack(tier)))
     for (let i = 0; i < 4; i++) {
-      const fall = cyl(0.0025, 0.0025, 1, C.iron, 0, 0, 0, 5)
-      fall.castShadow = false
+      const fall = strand(0.0025, C.iron)
       this.falls.push(fall)
       g.add(fall)
     }
