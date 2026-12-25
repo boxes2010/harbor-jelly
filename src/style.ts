@@ -81,6 +81,7 @@ export const C = {
   lampGreen: '#c8ffd8',
   lampRed: '#ff8a70',
   lampAmber: '#ffc04a',
+  lampIce: '#9fe8ff',
   windowGlow: '#ffd27a',
   sun: '#fff1dc',
   sky: '#fff6e6',

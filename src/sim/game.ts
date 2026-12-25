@@ -6,7 +6,7 @@ import { DAY, hourAt } from './clock'
 import { PLAIN } from '../kit'
 import { C } from '../style'
 import { GRADES, PAY, WAGE, applicant, hand, promotable, samePost, wage, type Post, type Trade, type Worker } from './crew'
-import { BERTH_X, CLASSES, type ClassId } from './layout'
+import { BERTH_X, CLASSES, SIZES, deepest, type ClassId } from './layout'
 import type { Call } from './ship'
 import { UNLOCK_ORDER, YARD } from './yard'
 
@@ -49,7 +49,8 @@ export interface Price {
 
 export type UpgradeId =
   | 'berth' | 'dredge' | 'tug' | 'gang' | 'crane' | 'craneSpeed' | 'carrier' | 'carrierSpeed'
-  | 'yardBlock' | 'stackHeight' | 'yardCrane' | 'gate' | TownId | GoodsId
+  | 'yardBlock' | 'stackHeight' | 'yardCrane' | 'gate'
+  | 'spreader' | 'trailer' | 'yardSpreader' | 'truckSpeed' | 'truckLoad' | 'tools' | 'dispatch' | TownId | GoodsId
 // What the town beside the port can be given.
 export type TownId = 'homes' | 'gardens' | 'lamps' | 'market' | 'cafes' | 'promenade' | 'jetty' | 'landmarks' | 'cats'
 // The better goods a port can learn to handle, each at a building of its own in the goods yard.
@@ -78,12 +79,17 @@ export interface Upgrade {
 // to buy every minute or so. Berths and dredging, which wait on permits, and gangs are never cut.
 const OPENING = [0.25, 0.4, 0.55, 0.7, 0.85]
 const FULL_PRICE: UpgradeId[] = [
-  'berth', 'dredge', 'gang',
+  'berth', 'dredge', 'gang', 'spreader', 'trailer', 'yardSpreader', 'truckSpeed', 'truckLoad', 'tools', 'dispatch',
   'homes', 'gardens', 'lamps', 'market', 'cafes', 'promenade', 'jetty', 'landmarks', 'cats',
   'cars', 'medicine', 'electronics', 'luxury',
 ]
 
-const SIZES = ['Feeder', 'Panamax', 'Neo-Panamax']
+// How much faster than the first machines each level makes them go, as a share.
+export const STEP = { crane: 0.15, tractor: 0.15, yard: 0.2, tug: 0.25, truck: 0.15, tools: 0.15 }
+// Most ladders come in two parts. The first levels build a young port; the later ones are for a full quay with good
+// boxes crossing it, and start again at the price given, so that each is worth some hours of what such a port takes.
+const ladder = (first: number, step: number, turn: number, later: number, on: number) =>
+  (n: number) => (n < turn ? first * step ** n : later * on ** (n - turn))
 export const CRANES_PER_BERTH = 3
 export const GANGS_PER_YARD = 4
 // A crane keeps about this many tractors busy; more would only stand idle on the payroll.
@@ -225,17 +231,17 @@ export const UPGRADES: Upgrade[] = [
     delta: (n) => `Berths ${n + 1} → ${n + 2}`,
   },
   {
-    id: 'dredge', stage: 'Berth', name: 'Dredging', max: 2, cost: (n) => 2500 * 3.6 ** n,
-    permits: (n) => 1 + 2 * n,
+    id: 'dredge', stage: 'Berth', name: 'Dredging', max: 5, cost: ladder(2500, 3.6, 2, 400_000, 22),
+    permits: (n) => [1, 3, 6, 12, 20, 25][n],
     effect: () => 'Bigger ships call',
     desc: 'Bigger ships can call. The channel is shut meanwhile.',
-    delta: (n) => (SIZES[n + 1] ? `Largest ship ${SIZES[n]} → ${SIZES[n + 1]}` : 'The biggest ships no longer wait for high water'),
+    delta: (n) => (n + 1 < SIZES.length ? `Largest ship ${deepest(n).name} → ${deepest(n + 1).name}` : 'The biggest ships no longer wait for high water'),
   },
   {
-    id: 'tug', stage: 'Berth', name: 'Tugs', max: 3, cost: (n) => 600 * 2 ** n,
+    id: 'tug', stage: 'Berth', name: 'Tugs', max: 8, cost: ladder(600, 2, 3, 60_000, 6),
     effect: () => 'Quicker berthing',
     desc: 'Ships berth and leave faster.',
-    delta: faster('Manoeuvring speed', 25),
+    delta: faster('Manoeuvring speed', STEP.tug * 100),
   },
   {
     id: 'gang', stage: 'Berth', name: 'Yard gang', max: (GANGS_PER_YARD - 1) * (BERTH_X.length - 1), cost: (n) => 700 * 1.5 ** n,
@@ -245,6 +251,12 @@ export const UPGRADES: Upgrade[] = [
     delta: () => 'One more gang at the yard',
   },
   {
+    id: 'tools', stage: 'Berth', name: 'Power tools', max: 10, cost: (n) => 3000 * 2.8 ** n,
+    effect: () => 'Gangs 15% faster',
+    desc: 'Every yard gang works faster.',
+    delta: faster('Gang speed', STEP.tools * 100),
+  },
+  {
     id: 'crane', stage: 'Cranes', name: 'Quay crane', max: CRANES_PER_BERTH * BERTH_X.length - 1, cost: (n) => 800 * 1.5 ** n,
     crew: true,
     effect: () => 'One more crane',
@@ -252,10 +264,17 @@ export const UPGRADES: Upgrade[] = [
     delta: (n) => `Quay cranes ${n + 1} → ${n + 2}`,
   },
   {
-    id: 'craneSpeed', stage: 'Cranes', name: 'Crane drives', max: 5, cost: (n) => 400 * 1.8 ** n,
+    id: 'craneSpeed', stage: 'Cranes', name: 'Crane drives', max: 15, cost: ladder(400, 1.8, 5, 150_000, 2.4),
     effect: () => 'Cranes 15% faster',
     desc: 'Every quay crane lifts faster.',
-    delta: faster('Crane speed', 15),
+    delta: faster('Crane speed', STEP.crane * 100),
+  },
+  {
+    id: 'spreader', stage: 'Cranes', name: 'Big spreaders', max: 2, cost: ladder(250_000, 1, 1, 80_000_000, 1),
+    permits: (n) => 3 + 5 * n,
+    effect: () => 'More boxes a lift',
+    desc: 'Every quay crane lifts boxes stacked together.',
+    delta: (n) => `Boxes on each crane lift ${n + 1} → ${n + 2}`,
   },
   {
     id: 'carrier', stage: 'Yard', name: 'Yard tractor', max: 23, cost: (n) => 300 * 1.25 ** n,
@@ -265,10 +284,23 @@ export const UPGRADES: Upgrade[] = [
     delta: (n) => `Tractors ${n + 1} → ${n + 2}`,
   },
   {
-    id: 'carrierSpeed', stage: 'Yard', name: 'Tractor engines', max: 5, cost: (n) => 350 * 1.8 ** n,
+    id: 'carrierSpeed', stage: 'Yard', name: 'Tractor engines', max: 15, cost: ladder(350, 1.8, 5, 150_000, 2.4),
     effect: () => 'Drive 15% faster',
     desc: 'Every tractor drives faster.',
-    delta: faster('Tractor speed', 15),
+    delta: faster('Tractor speed', STEP.tractor * 100),
+  },
+  {
+    id: 'trailer', stage: 'Yard', name: 'Stacked loads', max: 3, cost: ladder(100_000, 1, 1, 8_000_000, 25),
+    permits: (n) => 2 + 3 * n,
+    effect: () => 'More boxes a trip',
+    desc: 'Every tractor carries boxes stacked up.',
+    delta: (n) => `Boxes on each tractor trip ${n + 1} → ${n + 2}`,
+  },
+  {
+    id: 'dispatch', stage: 'Yard', name: 'Radio dispatch', max: 1, cost: () => 20_000,
+    effect: () => 'Loads called ahead',
+    desc: 'The next export is on its way before the crane needs it.',
+    delta: () => 'Tractors fetch the next load while the crane works',
   },
   {
     id: 'yardBlock', stage: 'Yard', name: 'Yard block', max: 10, cost: (n) => 500 * 1.45 ** n,
@@ -279,16 +311,23 @@ export const UPGRADES: Upgrade[] = [
     delta: (n) => `Yard blocks ${n + 2} → ${n + 3}`,
   },
   {
-    id: 'stackHeight', stage: 'Yard', name: 'Stack height', max: 2, cost: (n) => 900 * 2.2 ** n,
+    id: 'stackHeight', stage: 'Yard', name: 'Stack height', max: 4, cost: ladder(900, 2.2, 2, 500_000, 60),
     effect: () => 'One box higher',
     desc: 'More room, but buried boxes take longer to dig out.',
     delta: (n) => `Stacks ${n + 2} → ${n + 3} boxes high`,
   },
   {
-    id: 'yardCrane', stage: 'Yard', name: 'Yard crane drives', max: 4, cost: (n) => 450 * 1.8 ** n,
+    id: 'yardCrane', stage: 'Yard', name: 'Yard crane drives', max: 14, cost: ladder(450, 1.8, 4, 150_000, 2.4),
     effect: () => 'Lifts 20% faster',
     desc: 'Every yard crane lifts faster.',
-    delta: faster('Yard crane speed', 20),
+    delta: faster('Yard crane speed', STEP.yard * 100),
+  },
+  {
+    id: 'yardSpreader', stage: 'Yard', name: 'Yard spreaders', max: 2, cost: ladder(200_000, 1, 1, 50_000_000, 1),
+    permits: (n) => 2 + 4 * n,
+    effect: () => 'More boxes a lift',
+    desc: 'Every yard crane lifts boxes stacked together.',
+    delta: (n) => `Boxes on each yard lift ${n + 1} → ${n + 2}`,
   },
   {
     id: 'gate', stage: 'Gate', name: 'Gate lane', max: 5, cost: (n) => 450 * 1.9 ** n,
@@ -296,6 +335,19 @@ export const UPGRADES: Upgrade[] = [
     effect: () => 'More trucks',
     desc: 'More trucks take imports away and bring exports in.',
     delta: (n) => `Gate lanes ${n + 1} → ${n + 2}`,
+  },
+  {
+    id: 'truckSpeed', stage: 'Gate', name: 'Faster trucks', max: 12, cost: ladder(2000, 2.2, 3, 60_000, 2.7),
+    effect: () => 'Trucks 15% faster',
+    desc: 'Trucks drive faster and are through the gate sooner.',
+    delta: faster('Truck speed', STEP.truck * 100),
+  },
+  {
+    id: 'truckLoad', stage: 'Gate', name: 'Bigger loads', max: 3, cost: ladder(100_000, 1, 1, 5_000_000, 30),
+    permits: (n) => 2 + 3 * n,
+    effect: () => 'More boxes a truck',
+    desc: 'Every truck brings and takes boxes stacked up.',
+    delta: (n) => `Boxes on each truck ${n + 1} → ${n + 2}`,
   },
 ]
 
@@ -411,6 +463,21 @@ export interface PortDef {
   contracts: Contract[]
 }
 
+// The biggest business there is, at every port: what it is worth is counted from the size of the port. The ships are
+// larger than any the first dredging lets in, and each needs far more of the quay than the lines before.
+const GRAND: Omit<Contract, 'line' | 'route' | 'ships'>[] = [
+  { id: 'polar', every: 420, unload: 56, load: 48, fee: 46, bonus: 5200, window: 420, minReliability: 84, ship: 'neo', hull: C.tealDeep, cargo: 'food' },
+  { id: 'mega', every: 600, unload: 120, load: 100, fee: 40, bonus: 9000, window: 660, minReliability: 85, ship: 'mega', hull: C.navy },
+  { id: 'plant', every: 720, unload: 70, load: 40, fee: 80, bonus: 9500, window: 660, minReliability: 86, ship: 'mega', hull: C.maroon, cargo: 'machines' },
+  { id: 'grand', every: 720, unload: 180, load: 150, fee: 48, bonus: 18000, window: 780, minReliability: 88, ship: 'malacca', hull: C.tealDeep },
+  { id: 'titan', every: 900, unload: 260, load: 220, fee: 60, bonus: 36000, window: 900, minReliability: 90, ship: 'titan', hull: C.iron },
+]
+type Names = [line: string, route: string, ships: string[]]
+const grandLines = (first: number, lines: Names[]): Contract[] => GRAND.map((terms, i) => ({
+  ...terms, fee: Math.round((terms.fee * first) / 20), bonus: Math.round((terms.bonus * first) / 2000) * 100,
+  line: lines[i][0], route: lines[i][1], ships: lines[i][2],
+}))
+
 // The timetable of the smallest ports. Every one of them grows at the same pace; the lines are their own.
 const SMALL: Omit<Contract, 'line' | 'route' | 'ships'>[] = [
   { id: 'feeder', every: 210, unload: 8, load: 8, fee: 20, bonus: 150, window: 300, minReliability: 0, ship: 'feeder', hull: C.navy },
@@ -422,8 +489,8 @@ const SMALL: Omit<Contract, 'line' | 'route' | 'ships'>[] = [
   { id: 'fresh', every: 260, unload: 12, load: 10, fee: 30, bonus: 620, window: 290, minReliability: 68, ship: 'feeder', hull: C.tealDeep, cargo: 'food' },
   { id: 'heavy', every: 540, unload: 22, load: 12, fee: 44, bonus: 1900, window: 540, minReliability: 76, ship: 'panamax', hull: C.maroon, cargo: 'machines' },
 ]
-const smallLines = (lines: [line: string, route: string, ships: string[]][]): Contract[] =>
-  SMALL.map((terms, i) => ({ ...terms, line: lines[i][0], route: lines[i][1], ships: lines[i][2] }))
+const smallLines = (lines: Names[], grand: Names[]): Contract[] =>
+  [...SMALL.map((terms, i) => ({ ...terms, line: lines[i][0], route: lines[i][1], ships: lines[i][2] })), ...grandLines(20, grand)]
 
 export const PORTS: PortDef[] = [
   {
@@ -437,6 +504,13 @@ export const PORTS: PortDef[] = [
       { id: 'asiaeu', line: 'Iron Star', route: 'Asia–Europe', every: 600, unload: 72, load: 56, fee: 30, bonus: 3600, window: 720, minReliability: 82, ship: 'neo', hull: C.iron, ships: ['IRON STAR', 'POLARIS'] },
       { id: 'fresh', line: 'Fjord Fresh', route: 'Fish and dairy', every: 260, unload: 12, load: 10, fee: 30, bonus: 620, window: 290, minReliability: 68, ship: 'feeder', hull: C.tealDeep, ships: ['SILVERFIN', 'COLDWATER'], cargo: 'food' },
       { id: 'heavy', line: 'Nordic Heavy Lift', route: 'Turbines and plant', every: 540, unload: 22, load: 12, fee: 44, bonus: 1900, window: 540, minReliability: 76, ship: 'panamax', hull: C.maroon, ships: ['ATLAS', 'STRONGBACK'], cargo: 'machines' },
+      ...grandLines(20, [
+        ['Aurora Reefer', 'Arctic catch', ['AURORA', 'ICEBLINK']],
+        ['Kraken Line', 'Asia–Europe', ['KRAKEN', 'MAELSTROM']],
+        ['Mjolnir Heavy', 'Wind farms', ['MJOLNIR', 'SLEIPNIR']],
+        ['Midnight Sun', 'Round the world', ['MIDNIGHT SUN', 'SOLSTICE']],
+        ['Jotun', 'The big run', ['JOTUN', 'YMIR']],
+      ]),
     ],
   },
   {
@@ -451,6 +525,13 @@ export const PORTS: PortDef[] = [
       { id: 'meridian', line: 'Meridian', route: 'Round the world', every: 580, unload: 76, load: 60, fee: 42, bonus: 4800, window: 720, minReliability: 82, ship: 'neo', hull: C.navy, ships: ['MERIDIAN', 'ZENITH'] },
       { id: 'citrus', line: 'Citrus Reefer', route: 'Fruit run', every: 250, unload: 14, load: 12, fee: 40, bonus: 820, window: 300, minReliability: 68, ship: 'feeder', hull: C.maroon, ships: ['VALENCIA', 'TANGELO'], cargo: 'food' },
       { id: 'sierra', line: 'Sierra Heavy Lift', route: 'Mining plant', every: 520, unload: 24, load: 14, fee: 56, bonus: 2500, window: 560, minReliability: 76, ship: 'panamax', hull: C.iron, ships: ['SIERRA', 'BULLDOG'], cargo: 'machines' },
+      ...grandLines(28, [
+        ['Mango Express', 'Tropical fruit', ['MANGO', 'PAPAYA']],
+        ['Blue Whale Pacific', 'Transpacific', ['BLUE WHALE', 'HUMPBACK']],
+        ['Copperhead Heavy', 'Mines and mills', ['COPPERHEAD', 'RATTLER']],
+        ['Golden Hour', 'Round the world', ['GOLDEN HOUR', 'AFTERGLOW']],
+        ['Colossus', 'The big run', ['COLOSSUS', 'GOLIATH']],
+      ]),
     ],
   },
   {
@@ -459,7 +540,7 @@ export const PORTS: PortDef[] = [
     rules: {
       name: 'North Sea tide',
       text: 'A ship that needs all the depth the channel has moves only around high water. Dredge deeper than she needs, one step further than anywhere else, and she comes and goes at any tide.',
-      deepest: 3, tide: { period: 720, sill: -0.3 },
+      deepest: 6, tide: { period: 720, sill: -0.3 },
     },
     contracts: [
       { id: 'maas', line: 'Maas Shuttle', route: 'River run', every: 210, unload: 8, load: 8, fee: 35, bonus: 280, window: 300, minReliability: 0, ship: 'feeder', hull: C.navy, ships: ['MAASVLIET', 'WAAL'] },
@@ -470,6 +551,13 @@ export const PORTS: PortDef[] = [
       { id: 'zijde', line: 'Zijde Express', route: 'Asia–Europe', every: 580, unload: 76, load: 60, fee: 53, bonus: 6000, window: 780, minReliability: 82, ship: 'neo', hull: C.maroon, ships: ['ZIJDE', 'MERWEDE'] },
       { id: 'bloem', line: 'Westland Bloem', route: 'Flowers and greens', every: 250, unload: 14, load: 12, fee: 50, bonus: 1000, window: 300, minReliability: 68, ship: 'feeder', hull: C.tealDeep, ships: ['TULP', 'WESTLAND'], cargo: 'food' },
       { id: 'rijn', line: 'Rijn Heavy Lift', route: 'Dredgers and cranes', every: 520, unload: 24, load: 14, fee: 70, bonus: 3100, window: 600, minReliability: 76, ship: 'panamax', hull: C.iron, ships: ['SCHELDE', 'KRAANVOGEL'], cargo: 'machines' },
+      ...grandLines(35, [
+        ['Polder Vers', 'Cheese and greens', ['GOUDA', 'EDAM']],
+        ['Nieuwe Waterweg', 'Asia–Europe', ['WATERWEG', 'EUROPOORT']],
+        ['Delta Works', 'Storm barriers', ['OOSTERSCHELDE', 'MAESLANT']],
+        ['Gouden Eeuw', 'Round the world', ['NACHTWACHT', 'VERMEER']],
+        ['Leviathan', 'The big run', ['LEVIATHAN', 'BEHEMOTH']],
+      ]),
     ],
   },
   {
@@ -489,6 +577,13 @@ export const PORTS: PortDef[] = [
       { id: 'asahi', line: 'Asahi World Line', route: 'Round the world', every: 600, unload: 76, load: 60, fee: 73, bonus: 8400, window: 680, minReliability: 84, ship: 'neo', hull: C.iron, ships: ['ASAHI', 'FUJISAN'] },
       { id: 'sanriku', line: 'Sanriku Fresh', route: 'Tuna and scallops', every: 240, unload: 14, load: 12, fee: 70, bonus: 1440, window: 280, minReliability: 70, ship: 'feeder', hull: C.tealDeep, ships: ['MAGURO', 'HOTATE'], cargo: 'food' },
       { id: 'keihin', line: 'Keihin Heavy', route: 'Machine tools', every: 500, unload: 24, load: 18, fee: 97, bonus: 4320, window: 520, minReliability: 78, ship: 'panamax', hull: C.maroon, ships: ['KEIHIN', 'DAIKOKU'], cargo: 'machines' },
+      ...grandLines(49, [
+        ['Sakura Reefer', 'Wagyu and melons', ['SAKURA', 'UME']],
+        ['Kujira Line', 'Transpacific', ['KUJIRA', 'SHACHI']],
+        ['Shinkansen Heavy', 'Trains and robots', ['HAYABUSA', 'NOZOMI']],
+        ['Rising Sun World', 'Round the world', ['HINODE', 'AKATSUKI']],
+        ['Ryujin', 'The big run', ['RYUJIN', 'RAIJIN']],
+      ]),
     ],
   },
   {
@@ -508,6 +603,13 @@ export const PORTS: PortDef[] = [
       { id: 'sunset', line: 'Sunset Express', route: 'Asia–America', every: 580, unload: 88, load: 40, fee: 62, bonus: 7200, window: 720, minReliability: 82, ship: 'neo', hull: C.maroon, ships: ['SUNSET', 'EL DORADO'] },
       { id: 'valley', line: 'Central Valley Reefer', route: 'Fruit and nuts', every: 250, unload: 12, load: 16, fee: 60, bonus: 1230, window: 300, minReliability: 68, ship: 'feeder', hull: C.navy, ships: ['ALMOND', 'NAVEL'], cargo: 'food' },
       { id: 'mojave', line: 'Mojave Heavy Lift', route: 'Aerospace and plant', every: 520, unload: 24, load: 14, fee: 84, bonus: 3740, window: 560, minReliability: 76, ship: 'panamax', hull: C.iron, ships: ['MOJAVE', 'JOSHUA TREE'], cargo: 'machines' },
+      ...grandLines(42, [
+        ['Avocado Reefer', 'Avocados and berries', ['HASS', 'FUERTE']],
+        ['Big Sur Pacific', 'Transpacific', ['BIG SUR', 'MONTEREY']],
+        ['Rocket Row', 'Rockets and stages', ['APOLLO', 'GEMINI']],
+        ['Silver Screen', 'Round the world', ['SILVER SCREEN', 'MATINEE']],
+        ['Blockbuster', 'The big run', ['BLOCKBUSTER', 'ENCORE']],
+      ]),
     ],
   },
   {
@@ -527,6 +629,13 @@ export const PORTS: PortDef[] = [
       { id: 'pearl', line: 'Oriental Pearl World', route: 'Round the world', every: 960, unload: 104, load: 84, fee: 88, bonus: 12500, window: 1000, minReliability: 84, ship: 'neo', hull: C.iron, ships: ['DONG FANG', 'MING ZHU'] },
       { id: 'zhoushan', line: 'Zhoushan Fresh', route: 'Seafood', every: 240, unload: 16, load: 12, fee: 84, bonus: 1900, window: 300, minReliability: 68, ship: 'feeder', hull: C.tealDeep, ships: ['ZHOUSHAN', 'HAI XIAN'], cargo: 'food' },
       { id: 'baoshan', line: 'Baoshan Heavy', route: 'Steel and plant', every: 500, unload: 28, load: 18, fee: 118, bonus: 5600, window: 600, minReliability: 76, ship: 'panamax', hull: C.iron, ships: ['BAOSHAN', 'GANG TIE'], cargo: 'machines' },
+      ...grandLines(59, [
+        ['Hairy Crab Reefer', 'Crab and tea', ['DA ZHA XIE', 'LONG JING']],
+        ['Jade Emperor', 'Asia–America', ['YU HUANG', 'NE ZHA']],
+        ['Great Wall Heavy', 'Bridges and plant', ['CHANG CHENG', 'DA QIAO']],
+        ['Ten Thousand Li', 'Round the world', ['WAN LI', 'QIAN LI']],
+        ['Golden Dragon', 'The big run', ['JIN LONG', 'KUN PENG']],
+      ]),
     ],
   },
   {
@@ -537,6 +646,12 @@ export const PORTS: PortDef[] = [
       ['Fundy Line', 'Maritimes run', ['FUNDY', 'BLUENOSE']], ['Pine Tree Maritime', 'North Atlantic', ['PINE TREE', 'CHICKADEE']],
       ['Puffin Atlantic', 'Transatlantic', ['PUFFIN', 'EGG ROCK']], ['Dirigo World', 'Round the world', ['DIRIGO', 'ACADIA']],
       ['Lobster Pot Reefer', 'Lobster and berries', ['LOBSTER POT', 'BLUEBERRY']], ['Allagash Heavy Lift', 'Turbines and timber', ['ALLAGASH', 'LOGGERHEAD']],
+    ], [
+      ['Maple Reefer', 'Syrup and scallops', ['MAPLE', 'SUGARHOUSE']],
+      ['Moby Atlantic', 'Transatlantic', ['MOBY', 'PEQUOD']],
+      ['Timberline Heavy', 'Wind and timber', ['TIMBERLINE', 'LUMBERJACK']],
+      ['Nor\'easter', 'Round the world', ['NOR\'EASTER', 'FIRST SNOW']],
+      ['Bunyan', 'The big run', ['BUNYAN', 'BABE']],
     ]),
   },
   {
@@ -547,6 +662,12 @@ export const PORTS: PortDef[] = [
       ['Yucatan Line', 'Mexico run', ['YUCATAN', 'COZUMEL']], ['Pelican State', 'Caribbean loop', ['BROWN PELICAN', 'BAYOU']],
       ['Gulf Stream Atlantic', 'Transatlantic', ['GULF STREAM', 'SARGASSO']], ['Delta World', 'Round the world', ['DELTA QUEEN', 'BIG RIVER']],
       ['Banana Boat Reefer', 'Fruit run', ['BANANA BOAT', 'PLANTAIN']], ['Stennis Heavy Lift', 'Rockets and plant', ['STENNIS', 'BOOSTER']],
+    ], [
+      ['Shrimp Boil Reefer', 'Shrimp and okra', ['SHRIMP BOIL', 'GUMBO']],
+      ['Hurricane Line', 'Transatlantic', ['HURRICANE', 'THUNDERHEAD']],
+      ['Saturn Heavy', 'Rocket stages', ['SATURN', 'ATLANTIS']],
+      ['Mardi Gras World', 'Round the world', ['MARDI GRAS', 'KING CAKE']],
+      ['Mississippi', 'The big run', ['OLD MAN RIVER', 'MAGNOLIA STATE']],
     ]),
   },
   {
@@ -557,6 +678,12 @@ export const PORTS: PortDef[] = [
       ['Vestland Line', 'North Sea', ['VESTLAND', 'SOGNEFJORD']], ['Seven Mountains', 'Iceland run', ['ULRIKEN', 'FLOYEN']],
       ['Viking Atlantic', 'Transatlantic', ['LEIF', 'FREYDIS']], ['Northern Light', 'Asia–Europe', ['NORTHERN LIGHT', 'POLAR NIGHT']],
       ['Fisketorget Fresh', 'Salmon run', ['SALMON', 'SKREI']], ['Hardanger Heavy', 'Offshore plant', ['HARDANGER', 'TROLL']],
+    ], [
+      ['Glacier Fresh', 'Cod and cloudberries', ['CLOUDBERRY', 'GLACIER']],
+      ['Valkyrie Line', 'Asia–Europe', ['VALKYRIE', 'BRYNHILD']],
+      ['Thor Heavy Lift', 'Offshore wind', ['THOR', 'MJOLNIR']],
+      ['Sognefjord World', 'Round the world', ['NAEROYFJORD', 'GEIRANGER']],
+      ['Fenrir', 'The big run', ['FENRIR', 'JORMUNGANDR']],
     ]),
   },
   {
@@ -567,6 +694,12 @@ export const PORTS: PortDef[] = [
       ['Balear Line', 'Island run', ['MALLORCA', 'MENORCA']], ['Mare Nostrum', 'Mediterranean', ['MARE NOSTRUM', 'SIROCCO']],
       ['Biznaga Atlantic', 'Transatlantic', ['BIZNAGA', 'JAZMIN']], ['Gibralfaro World', 'Asia–Europe', ['GIBRALFARO', 'ALCAZABA']],
       ['Naranja Reefer', 'Citrus and olives', ['NARANJA', 'ACEITUNA']], ['Andaluz Heavy Lift', 'Wind and plant', ['ANDALUZ', 'TORO']],
+    ], [
+      ['Aguacate Reefer', 'Avocados and mangoes', ['AGUACATE', 'CHIRIMOYA']],
+      ['Pablo Line', 'Asia–Europe', ['MINOTAURO', 'ARLEQUIN']],
+      ['Ronda Heavy', 'Bridges and turbines', ['PUENTE NUEVO', 'TAJO']],
+      ['Sol y Sombra', 'Round the world', ['SOL', 'SOMBRA']],
+      ['Hercules', 'The big run', ['HERCULES', 'COLUMNAS']],
     ]),
   },
 ]
@@ -687,6 +820,7 @@ export class Port {
   levels: Record<UpgradeId, number> = {
     berth: 0, dredge: 0, tug: 0, gang: 0, crane: 0, craneSpeed: 0, carrier: 0, carrierSpeed: 0,
     yardBlock: 0, stackHeight: 0, yardCrane: 0, gate: 0,
+    spreader: 0, trailer: 0, yardSpreader: 0, truckSpeed: 0, truckLoad: 0, tools: 0, dispatch: 0,
     homes: 0, gardens: 0, lamps: 0, market: 0, cafes: 0, promenade: 0, jetty: 0, landmarks: 0, cats: 0,
     cars: 0, medicine: 0, electronics: 0, luxury: 0,
   }
@@ -1045,7 +1179,7 @@ export class Port {
 
   maxLevel(id: UpgradeId): number {
     if (id === 'crane') return CRANES_PER_BERTH * this.quays.length - 1
-    if (id === 'dredge') return this.def.rules?.deepest ?? 2
+    if (id === 'dredge') return this.def.rules?.deepest ?? upgradeOf(id).max
     if (id === 'yardBlock') return this.plots.length - START_BLOCKS
     if (id === 'gang') return (GANGS_PER_YARD - 1) * this.works.length
     return upgradeOf(id).max
@@ -1156,6 +1290,12 @@ export class Port {
       case 'carrier':
         return 1 + levels.carrier >= TRACTORS_PER_CRANE * (1 + levels.crane)
           ? 'Needs another crane: three tractors are all one crane keeps busy' : null
+      case 'spreader':
+      case 'yardSpreader':
+        return levels[offer.id] >= levels.trailer && levels[offer.id] < this.maxLevel(offer.id)
+          ? 'Needs stacked loads first: a tractor has to carry what is lifted' : null
+      case 'tools':
+        return this.works.length ? null : 'Needs a shipyard, repair dock, naval base or ferry terminal'
       case 'yardBlock':
         if (at >= 0 && !this.plots.includes(at)) return 'The city keeps this ground'
         return at < 0 || blocks.includes(at) || this.beside(at) ? null : 'Open a block next to it first'

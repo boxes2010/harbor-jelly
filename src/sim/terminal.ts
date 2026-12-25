@@ -1,19 +1,19 @@
 import * as THREE from 'three/webgpu'
 import { BLOCK, BOX, QUAY_TOP, TERMINAL_X0, TERMINAL_X1, rbox } from '../kit'
-import { DRIVE_TIERS, GANTRY_TIERS } from '../models/cranes'
-import { TRACTOR_TIERS, barrier, booth, docker, signalMast } from '../models/vehicles'
+import { DRIVES, GANTRIES } from '../models/cranes'
+import { BOOTHS, RIGS, TRACTORS, barrier, booth, docker, signalMast } from '../models/vehicles'
 import { C } from '../style'
 import type { Water } from '../water'
 import { BoxPool } from './boxes'
-import { Crane, type CraneTask } from './crane'
+import { Crane, type CraneTask, type Pick } from './crane'
 import { pace, type Worker } from './crew'
 import { Dredger } from './dredger'
-import { CARGO, GOODS, PACE, RETAINER_FLOOR, STAGE_PAY, TOWN, UPGRADES, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type GoodsId, type TownId, type UpgradeId } from './game'
+import { CARGO, GOODS, PACE, RETAINER_FLOOR, STAGE_PAY, STEP, TOWN, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type GoodsId, type TownId, type UpgradeId } from './game'
 import { Gantry, type Lift } from './gantry'
 import { blueprint, outline, pulse } from './ghost'
 import {
-  APRON_Z, BAY_Z, BERTH_X, CLASSES, GATE_STOP_X, GATE_X, GROUND_Y, LANE_Z,
-  TOWN_IN_Z, TRUCK_SPAWN_X, TUG_QUAY, type ClassId,
+  APRON_Z, BAY_Z, BERTH_X, CLASSES, DECK, GATE_STOP_X, GATE_X, GROUND_Y, LANE_Z,
+  SIZES, TOWN_IN_Z, TRUCK_SPAWN_X, TUG_QUAY, deepest, type ClassId,
 } from './layout'
 import { shipBody } from '../models/ships'
 import { LIFT, yardFixture, type Fixture } from '../models/vessels'
@@ -23,7 +23,7 @@ import { hourAt } from './clock'
 import { Ship, berthZ, type Call } from './ship'
 import { Tug, type Station } from './tug'
 import { BAY_PITCH, Carrier, Truck, tour, type Spot, type Vehicle } from './vehicles'
-import { YARD, Yard, YARD_SIZE, type StackRef, type YardBox } from './yard'
+import { YARD, Yard, YARD_SIZE, type StackRef, type Stored } from './yard'
 import { random } from './random'
 
 export const MAX_QUEUE = 5
@@ -36,7 +36,9 @@ const WINDOW = { base: 240, perBox: 4 }
 const TRAMPS = ['WANDERER', 'OSPREY', 'DRIFTWOOD', 'CORMORANT', 'SALTWIND', 'LODESTAR', 'HALCYON', 'MARLIN', 'TERN', 'BRIGHTWATER']
 const TRAMP_HULLS = [C.berry, C.navy, C.tealDeep, C.maroon, C.iron]
 // How many boxes a ship of each size brings when she comes off the timetable, least and most.
-const TRAMP_LOAD: Record<ClassId, [number, number]> = { feeder: [6, 14], panamax: [20, 40], neo: [40, 70] }
+const TRAMP_LOAD: Record<ClassId, [number, number]> = {
+  feeder: [6, 14], panamax: [20, 40], neo: [40, 70], mega: [70, 110], malacca: [100, 150], titan: [140, 200],
+}
 // Rush jobs: a ship with boxes to be landed by the hour, for a port with a second berth. She pays nothing by the box:
 // all of it comes as she leaves in time, `times` over what as many boxes have lately been bringing in here, and the
 // port puts up a stake for it, `stake` times that sum, which is lost if she is late. The better the pay, the tighter
@@ -112,12 +114,12 @@ const CRANE_COLORS = [C.signalRed, C.signalBlue, C.signalYellow, C.teal]
 const MOVED_TO = 1.15
 // A berth's signal mast stands on the quay edge by the bows of its ships, clear of the bollards.
 const MAST = { x: 1.45, z: -0.022 }
-// Which generation of machine a speed level has reached, spread evenly over the upgrade's levels.
-function tierOf(level: number, id: UpgradeId, tiers: number): number {
-  const max = UPGRADES.find((u) => u.id === id)!.max
-  return Math.min(tiers - 1, Math.floor((level * tiers) / (max + 1)))
-}
-const SIZES: ClassId[] = ['feeder', 'panamax', 'neo']
+// Which generation of machine a level has reached, by the levels at which each new one comes in.
+const tierOf = (level: number, from: readonly number[]) => from.filter((first) => level >= first).length
+// How high the first quay cranes carry a box, and the least air under what they carry over the boxes on deck.
+const FIRST_CRANES = { carry: 0.66, air: 0.03 }
+// Berth-seconds a box at a port with the first machines all bought. A quicker port is asked for quicker rush jobs.
+const RUSH_PACE = 4
 // How far the water stands above and below its mean at high and low tide.
 const TIDE_RANGE = 0.04
 // Where the storm signal mast stands on the quay, and the tide pole in the water off it.
@@ -139,10 +141,12 @@ export interface Diagnosis {
   // Where the answer lies when it is not in a link of the chain: hiring, the lines signed, or nothing to be done but wait.
   act?: 'crew' | 'lines' | 'wait'
   text: string
+  // Nothing within reach would help.
+  full?: boolean
 }
 
-function boothAt(lane: number): THREE.Group {
-  const group = booth()
+function boothAt(lane: number, tier: number): THREE.Group {
+  const group = booth(tier)
   group.position.set(GATE_STOP_X + 0.02 - lane * BOOTH_PITCH, GROUND_Y, BOOTH_Z)
   return group
 }
@@ -186,6 +190,7 @@ export class Terminal {
   // Idle tractors that have been given a quay bay to wait in.
   private resting = new Set<Carrier>()
   private booths: THREE.Group[] = []
+  private boothTier = 0
   // The barriers across the way in and the way out, each with the lane it guards.
   private barriers: { arm: THREE.Object3D; x: number; z: number }[] = []
   private tugs: Tug[] = []
@@ -467,7 +472,9 @@ export class Terminal {
     const [least, most] = TRAMP_LOAD[ship]
     const unload = Math.round(least + this.roll() * (most - least))
     const { times, base, perBox } = URGENT.terms[Math.floor(this.roll() * URGENT.terms.length)]
-    const window = Math.round((base + perBox * unload) / 5) * 5
+    // The faster boxes have been crossing this quay, the less time she gives for each.
+    const brisk = this.moved > 10 ? Math.min(1, this.berthTime / this.moved / RUSH_PACE) : 1
+    const window = Math.round((base + perBox * brisk * unload) / 5) * 5
     if (g.time + URGENT.stands + window > this.nextBlow) return
     const pay = Math.round((unload * this.perBox * times) / 10) * 10
     this.urgent = {
@@ -558,11 +565,20 @@ export class Terminal {
   }
 
   // The slowest link right now, and what to do about it.
+  // A step the port could not pay for within the hour is no advice while something nearer would help: it is looked at
+  // only when the answer would otherwise be that there is nothing to be done.
   diagnosis(): Diagnosis {
+    const near = this.judge((id) => this.game.god || this.game.cost(this.port, id) <= this.port.money + this.port.rate * 3600)
+    return near.full ? this.judge(() => true) : near
+  }
+
+  private judge(within: (id: UpgradeId) => boolean): Diagnosis {
     const l = this.lost
     const port = this.port
     // Only advise what can actually be built: not something still waiting on something else.
-    const room = (id: UpgradeId) => port.levels[id] < port.maxLevel(id) && port.needs({ id }) === null
+    const room = (id: UpgradeId) => port.levels[id] < port.maxLevel(id) && port.needs({ id }) === null && within(id)
+    const some = (...ids: UpgradeId[]) => ids.some(room)
+    const quicker = some('truckSpeed', 'truckLoad')
     const backlog = this.yard.ready(this.game.time)
     if (this.held) {
       const text = this.typhoon ? 'Everything is lashed down until the typhoon has blown over.'
@@ -582,9 +598,12 @@ export class Terminal {
       if (backlog > 12 && room('gate')) {
         return { cause: 'gate', stage: 'Gate', text: 'The yard is full of imports waiting for trucks. Add gate lanes.' }
       }
-      if (!room('yardBlock') && !room('stackHeight') && port.def.rules?.plots) {
+      if (backlog > 12 && quicker) {
+        return { cause: 'gate', stage: 'Gate', text: 'The yard is full of imports. Get faster trucks, or bigger loads.' }
+      }
+      if (!some('yardBlock', 'stackHeight')) {
         return {
-          cause: 'yard', stage: null, act: 'lines',
+          cause: 'yard', stage: null, act: 'lines', full: true,
           text: 'The yard is full and there is no more ground. Ask the biggest lines for fewer sailings.',
         }
       }
@@ -594,22 +613,37 @@ export class Terminal {
       }
     }
     if (l.yardCranes > 30 && l.yardCranes > l.working * 0.5) {
-      if (!room('yardCrane') && !room('yardBlock')) {
+      if (!some('yardCrane', 'yardBlock', 'yardSpreader')) {
         return {
-          cause: 'yardCranes', stage: null, act: 'lines',
+          cause: 'yardCranes', stage: null, act: 'lines', full: true,
           text: 'Queues at the yard cranes, and no room to grow. Ask a line for fewer sailings.',
         }
       }
       return {
         cause: 'yardCranes', stage: 'Yard',
-        text: 'Queues at the yard cranes. Speed them up, or add yard blocks.',
+        text: room('yardBlock') ? 'Queues at the yard cranes. Speed them up, or add yard blocks.'
+          : 'Queues at the yard cranes. Speed them up, or have them lift more at once.',
       }
     }
     if (l.tractors > l.working * 0.3 && l.tractors > 6) {
-      return { cause: 'tractors', stage: 'Yard', text: 'Cranes are waiting for tractors. Add tractors or make them faster.' }
+      // With plenty standing idle, more of them would not help: it is the driving that takes the time.
+      const spare = this.carriers.filter((carrier) => carrier.idle).length > this.carriers.length / 3
+      if (room('carrier') && !spare) {
+        return { cause: 'tractors', stage: 'Yard', text: 'Cranes are waiting for tractors. Add tractors or make them faster.' }
+      }
+      if (some('carrierSpeed', 'trailer', 'dispatch')) {
+        return { cause: 'tractors', stage: 'Yard', text: 'Cranes are waiting for tractors. Make them faster, or let them carry more.' }
+      }
+      if (room('carrier')) return { cause: 'tractors', stage: 'Yard', text: 'Cranes are waiting for tractors. Add tractors.' }
     }
     if (l.exports > 10 && room('gate')) {
       return { cause: 'exports', stage: 'Gate', text: 'Ships are waiting for export boxes. Add gate lanes to bring them in faster.' }
+    }
+    if (l.exports > 10 && quicker) {
+      return { cause: 'exports', stage: 'Gate', text: 'Ships are waiting for export boxes. Get faster trucks, or bigger loads.' }
+    }
+    if (backlog > GATE_BACKLOG && !room('gate') && quicker) {
+      return { cause: 'gate', stage: 'Gate', text: 'Imports are piling up. Get faster trucks, or bigger loads.' }
     }
     if (backlog > GATE_BACKLOG && room('gate')) {
       return { cause: 'gate', stage: 'Gate', text: 'Imports are piling up faster than trucks collect them. Add gate lanes.' }
@@ -636,25 +670,30 @@ export class Terminal {
           text: text + 'Let the lines with a berth of their own take any berth.',
         }
       }
-      if (room('crane') || room('craneSpeed')) {
-        return { cause: 'queue', stage: 'Cranes', text: text + 'Add cranes or speed them up.' + drop }
+      if (some('crane', 'craneSpeed', 'spreader')) {
+        return { cause: 'queue', stage: 'Cranes', text: text + (room('crane') ? 'Add cranes or speed them up.' : 'Speed the cranes up.') + drop }
       }
       if (room('berth')) {
         return { cause: 'queue', stage: 'Berth', text: text + 'The cranes are at their limit: open a berth.' + drop }
       }
       if (room('tug')) return { cause: 'queue', stage: 'Berth', text: text + 'Tugs would clear the channel sooner.' + drop }
-      return { cause: 'queue', stage: null, act: 'lines', text: text + 'This port is at its limit.' + drop }
+      return { cause: 'queue', stage: null, act: 'lines', full: true, text: text + 'This port is at its limit.' + drop }
     }
     if (this.busy < ROOM_TO_GROW) {
+      const left = port.def.contracts.filter((c) => !port.contracts.includes(c.id))
+      if (left.length && room('dredge') && left.every((c) => port.blocker(c.id) === 'Needs dredging')) {
+        return { cause: null, stage: 'Berth', text: 'There is room for another line. The next ones need deeper water: dredge.' }
+      }
+      if (!left.length) return { cause: null, stage: null, act: 'lines', text: 'Every line calls here, with room to spare. Ask for more sailings.' }
       return { cause: null, stage: null, act: 'lines', text: 'There is room for another line.' + this.tip() }
     }
     // Nothing is wrong, but another line would not fit. Point at what would make room.
     const text = `The berths are busy ${Math.round(this.busy * 100)}% of the time. `
-    if (room('crane') || room('craneSpeed')) {
+    if (some('crane', 'craneSpeed', 'spreader')) {
       return { cause: null, stage: 'Cranes', text: text + 'More or faster cranes would make room for another line.' }
     }
     if (room('berth')) return { cause: null, stage: 'Berth', text: text + 'Another berth would make room for another line.' }
-    return { cause: null, stage: null, act: 'lines', text: text + 'This port is close to its limit.' }
+    return { cause: null, stage: null, act: 'lines', full: true, text: text + 'This port is close to its limit.' }
   }
 
   // With nothing wrong, a word on where a better arrangement would pay: the richest line whose last ship
@@ -806,13 +845,17 @@ export class Terminal {
   // The nearest quay bay to x that nothing is using and no crane is working over.
   private parking(x: number, by: Vehicle | null, clearOf = Infinity): number {
     const working = (at: number) => Math.abs(at - clearOf) < BAY_PITCH
-      || this.cranes.some((crane) => crane.task && Math.abs(crane.task.x - at) < BAY_PITCH)
+      || this.cranes.some((crane) => [crane.task?.x, crane.wants].some((x) => x != null && Math.abs(x - at) < BAY_PITCH))
     const west = BERTH_X[BERTH_X.length - 1] - 1.4
     const east = BERTH_X[0] + 3.6
     const from = Math.min(east, Math.max(west, x))
-    for (let k = 0; k < 100; k++) {
-      const at = from + Math.ceil(k / 2) * (k % 2 ? 1 : -1) * BAY_PITCH
-      if (at >= west && at <= east && !working(at) && !this.taken({ x: at, place: 'quay' }, by)) return at
+    // On a quay with hardly a bay to spare, one that a crane may want later will do, but never one promised to another:
+    // whatever was promised it could not pull in, and would go round and round.
+    for (const spare of [true, false]) {
+      for (let k = 0; k < 200; k++) {
+        const at = from + Math.ceil(k / 2) * (k % 2 ? 1 : -1) * (spare ? BAY_PITCH : BAY_PITCH / 4)
+        if (at >= west && at <= east && !(spare && working(at)) && !this.taken({ x: at, place: 'quay' }, by)) return at
+      }
     }
     return from
   }
@@ -829,11 +872,16 @@ export class Terminal {
   // resting in the way is moved on.
   private summon(x: number): Carrier | null {
     const carrier = this.idleCarrier(x)
-    if (!carrier || !this.taken({ x, place: 'quay' }, carrier)) return carrier
+    return carrier && this.clear(x, carrier) ? carrier : null
+  }
+
+  // Whether the bay under a crane at x is free for this tractor to pull into.
+  private clear(x: number, carrier: Carrier): boolean {
+    if (!this.taken({ x, place: 'quay' }, carrier)) return true
     for (const other of this.resting) {
       if (other !== carrier && other.idle && Math.abs(this.claims.get(other)![0].x - x) < BAY_PITCH) this.park(other, x)
     }
-    return null
+    return false
   }
 
   private assign(carrier: Carrier, x: number, stackX: number): void {
@@ -845,6 +893,14 @@ export class Terminal {
   private configure(): void {
     this.port.settle()
     const { levels } = this.port
+    // Speed upgrades are new machines: the faster tractor, truck and crane look the part.
+    const tractorTier = tierOf(levels.carrierSpeed, TRACTORS)
+    const gantryTier = tierOf(levels.yardCrane, GANTRIES)
+    const driveTier = tierOf(levels.craneSpeed, DRIVES)
+    const boothTier = tierOf(levels.truckSpeed, BOOTHS)
+    // Cranes are raised when ships stacked higher can call, and for every box more on the hook.
+    const reach = this.reach
+    const straddle = BOX.h * (Math.max(0, levels.stackHeight - 2) + levels.yardSpreader)
     const owned = this.port.cranes.reduce((sum, n) => sum + n, 0)
     const standing = (berth: number) => this.cranes.filter((c) => c.berth === berth)
     // A crane sent to the next berth is the one standing nearest it. It sets off along the rails once
@@ -854,7 +910,7 @@ export class Terminal {
         const to = [berth - 1, berth + 1].find((b) => b >= 0 && standing(b).length < this.port.cranes[b])
         const team = standing(berth)
         const crane = to !== undefined && to > berth ? team[0] : team[team.length - 1]
-        if (to === undefined || crane.task) break
+        if (to === undefined || crane.task || crane.next) break
         crane.berth = to
         crane.rest = BERTH_X[to] + (to > berth ? MOVED_TO : -MOVED_TO)
       }
@@ -862,7 +918,7 @@ export class Terminal {
     // A berth turned over to other work loses its cranes, and each yard has what its work needs standing on it.
     for (let i = this.cranes.length - 1; i >= 0; i--) {
       const crane = this.cranes[i]
-      if (this.port.yards[crane.berth] === 'boxes' || crane.task) continue
+      if (this.port.yards[crane.berth] === 'boxes' || crane.task || crane.next) continue
       crane.group.removeFromParent()
       this.cranes.splice(i, 1)
     }
@@ -882,17 +938,13 @@ export class Terminal {
     // A crane belongs to a berth and works only that berth's ships.
     for (let berth = 0; berth < BERTH_X.length; berth++) {
       while (this.cranes.length < owned && standing(berth).length < this.port.cranes[berth]) {
-        const crane = new Crane(this.craneSpot(berth), berth, CRANE_COLORS[this.cranes.length % CRANE_COLORS.length], this.pool)
-        crane.onMove = (task, color) => this.paid(task, crane, color)
+        const crane = new Crane(this.craneSpot(berth), berth, CRANE_COLORS[this.cranes.length % CRANE_COLORS.length], this.pool, driveTier, reach)
+        crane.onMove = (task, colors) => this.paid(task, crane, colors)
         this.cranes.push(crane)
         this.group.add(crane.group)
         this.appear(crane.group)
       }
     }
-    // Speed upgrades are new machines: the faster tractor and yard crane look the part.
-    const tractorTier = tierOf(levels.carrierSpeed, 'carrierSpeed', TRACTOR_TIERS)
-    const gantryTier = tierOf(levels.yardCrane, 'yardCrane', GANTRY_TIERS)
-    const driveTier = tierOf(levels.craneSpeed, 'craneSpeed', DRIVE_TIERS)
     while (this.carriers.length < 1 + levels.carrier) {
       const carrier = new Carrier(tractorTier)
       const x = this.parking(BERTH_X[0], null)
@@ -904,8 +956,12 @@ export class Terminal {
       this.group.add(carrier.group)
       this.appear(carrier.group)
     }
+    if (this.boothTier !== boothTier) {
+      this.boothTier = boothTier
+      for (const lane of this.booths.splice(0)) lane.removeFromParent()
+    }
     while (this.booths.length < 1 + levels.gate) {
-      const lane = boothAt(this.booths.length)
+      const lane = boothAt(this.booths.length, boothTier)
       this.booths.push(lane)
       this.group.add(lane)
       this.appear(lane)
@@ -935,16 +991,17 @@ export class Terminal {
     for (const crane of this.cranes) {
       const driver = this.hands.get(crane)
       crane.manned = driver !== undefined
-      crane.speed = (1 + 0.15 * levels.craneSpeed) * (driver ? pace(driver, 'crane') : 1) * vigour
-      if (crane.restyle(driveTier)) this.appear(crane.group, false)
+      crane.speed = (1 + STEP.crane * levels.craneSpeed) * (driver ? pace(driver, 'crane') : 1) * vigour
+      if (crane.restyle(driveTier, reach)) this.appear(crane.group, false)
     }
     for (const carrier of this.carriers) {
       const driver = this.hands.get(carrier)
       carrier.manned = driver !== undefined
-      carrier.speed = 1.4 * (1 + 0.15 * levels.carrierSpeed) * (driver ? pace(driver, 'tractor') : 1) * vigour
+      carrier.speed = 1.4 * (1 + STEP.tractor * levels.carrierSpeed) * (driver ? pace(driver, 'tractor') : 1) * vigour
       if (carrier.restyle(tractorTier)) this.appear(carrier.group, false)
     }
-    while (this.tugs.length < levels.tug) {
+    // Past the third there is no room for more tugs: the ones there are get stronger.
+    while (this.tugs.length < Math.min(TUG_QUAY.room, levels.tug)) {
       const tug = new Tug(this.tugs.length)
       this.tugs.push(tug)
       this.group.add(tug.boat)
@@ -960,7 +1017,7 @@ export class Terminal {
     for (const block of this.yard.blocks) {
       let gantry = this.gantries.get(block)
       if (!gantry) {
-        gantry = new Gantry(this.yard.blockX(block), gantryTier)
+        gantry = new Gantry(this.yard.blockX(block), gantryTier, straddle)
         this.gantries.set(block, gantry)
         this.group.add(gantry.group)
         this.appear(gantry.group)
@@ -968,9 +1025,23 @@ export class Terminal {
       const driver = this.port.crew('yard', block)[0]
       if (driver) this.hands.set(gantry, driver)
       else this.unworked.add(block)
-      gantry.speed = (1 + 0.2 * levels.yardCrane) * (driver ? pace(driver, 'yard') : 1) * vigour
-      if (gantry.restyle(gantryTier)) this.appear(gantry.group, false)
+      gantry.speed = (1 + STEP.yard * levels.yardCrane) * (driver ? pace(driver, 'yard') : 1) * vigour
+      if (gantry.restyle(gantryTier, straddle)) this.appear(gantry.group, false)
     }
+  }
+
+  // How much taller than the first ones the quay cranes have to stand.
+  private get reach(): number {
+    const { levels } = this.port
+    const deck = DECK + deepest(levels.dredge).tiers * BOX.h
+    return Math.max(0, Math.round((deck + BOX.h * (1 + levels.spreader) + FIRST_CRANES.air - FIRST_CRANES.carry) * 100) / 100)
+  }
+
+  // The most boxes a tractor takes on one trip, and a quay crane and a yard crane on one lift.
+  private get capacity(): { trip: number; hook: number; yard: number; truck: number } {
+    const { levels } = this.port
+    const trip = 1 + levels.trailer
+    return { trip, hook: Math.min(trip, 1 + levels.spreader), yard: 1 + levels.yardSpreader, truck: 1 + levels.truckLoad }
   }
 
   private join(vehicle: Vehicle): void {
@@ -1096,18 +1167,18 @@ export class Terminal {
     }
     switch (id) {
       case 'berth': {
-        const size = SIZES[Math.min(SIZES.length - 1, this.port.levels.dredge)]
+        const size = deepest(this.port.levels.dredge).id
         hullAt(size, BERTH_X[at], berthZ(CLASSES[size]))
-        ghost(new Crane(BERTH_X[at], at, C.white, this.pool).group)
+        ghost(new Crane(BERTH_X[at], at, C.white, this.pool, 0, this.reach).group)
         break
       }
       case 'dredge': {
-        const size = SIZES[Math.min(SIZES.length - 1, this.port.levels.dredge + 1)]
+        const size = deepest(this.port.levels.dredge + 1).id
         hullAt(size, BERTH_X[0], berthZ(CLASSES[size]))
         break
       }
       case 'crane':
-        ghost(new Crane(this.craneSpot(at), at, C.white, this.pool).group)
+        ghost(new Crane(this.craneSpot(at), at, C.white, this.pool, 0, this.reach).group)
         break
       case 'carrier': {
         const carrier = new Carrier()
@@ -1131,19 +1202,29 @@ export class Terminal {
         }
         break
       case 'gate':
-        ghost(boothAt(this.booths.length))
+        ghost(boothAt(this.booths.length, this.boothTier))
         break
       case 'tug':
         for (const ship of this.ships) if (ship.model) mark(ship.model)
         break
       case 'craneSpeed':
+      case 'spreader':
         for (const crane of this.cranes) mark(crane.group)
         break
       case 'carrierSpeed':
+      case 'trailer':
         for (const carrier of this.carriers) mark(carrier.group)
         break
       case 'yardCrane':
+      case 'yardSpreader':
         for (const gantry of this.gantries.values()) mark(gantry.group)
+        break
+      case 'truckSpeed':
+      case 'truckLoad':
+        for (const lane of this.booths) mark(lane)
+        break
+      case 'tools':
+        for (const { fixture } of this.fixtures.values()) mark(fixture.group)
         break
       default: {
         const part = this.townPart(id as TownId | GoodsId, this.port.levels[id] + 1)
@@ -1155,17 +1236,17 @@ export class Terminal {
   // What is in a box that comes in by road, or stood in the yard when the port opened.
   private anyBox = (): number => this.port.paint(CARGO.goods.liveries, random)
 
-  private paid(task: CraneTask, crane: Crane, color: number): void {
-    const amount = task.ship.call!.fee * this.port.appeal * this.port.worthOf(color)
+  private paid(task: CraneTask, crane: Crane, colors: number[]): void {
+    const amount = task.ship.call!.fee * this.port.appeal * colors.reduce((sum, color) => sum + this.port.worthOf(color), 0)
       * (task.ship.call!.cargo === 'food' ? 1 + this.port.boost('atarazanas') : 1)
     const own = this.game.fleet.find((vessel) => vessel.id === task.ship.call!.own)
     if (own) own.earned += amount
     this.game.earn(amount, this.port)
-    this.port.stats.boxes++
-    this.moved++
+    this.port.stats.boxes += colors.length
+    this.moved += colors.length
     this.grossed += amount
-    if (task.kind === 'unload') this.flow.landed++
-    else this.flow.shipped++
+    if (task.kind === 'unload') this.flow.landed += colors.length
+    else this.flow.shipped += colors.length
     if (amount) this.onPay(crane.hook, amount)
   }
 
@@ -1343,7 +1424,8 @@ export class Terminal {
         if (lifts) ship.raise = due ? 0 : LIFT.up
         if (!due && !this.held && (!lifts || ship.lift >= LIFT.up - 1e-3)) {
           const gang = port.crew('fitter', berth)
-          ship.progress += gang.reduce((sum, worker) => sum + pace(worker, 'fitter'), 0) * port.vigour(this.game.time) * dt
+          ship.progress += gang.reduce((sum, worker) => sum + pace(worker, 'fitter'), 0)
+            * (1 + STEP.tools * port.levels.tools) * port.vigour(this.game.time) * dt
           for (const worker of gang) port.credit(worker, dt)
           const stage = Math.min(3, Math.floor(ship.done * 4))
           if (work.built && stage > ship.stagesPaid) {
@@ -1422,7 +1504,7 @@ export class Terminal {
   private station(ship: Ship, slot: number): Station | null {
     const ahead = ship.length / 2 + 0.45 + 0.5 * slot
     const side = ship.z + ship.beam / 2 + 0.09
-    if (ship.stage === 'berth' && side < 0.98) return { x: ship.x + [0.3, -0.3, 0][slot % 3] * ship.length, z: side, side: true }
+    if (ship.stage === 'berth' && side < BLOCK.z1 - 0.12) return { x: ship.x + [0.3, -0.3, 0][slot % 3] * ship.length, z: side, side: true }
     const x = (ship.stage === 'depart' ? ship.x : ship.berthX) + ahead
     // A ship that is leaving is let go as she comes up to the tug quay.
     return x > TUG_QUAY.x - 0.3 ? null : { x, z: LANE_Z, side: false }
@@ -1432,12 +1514,13 @@ export class Terminal {
   private traffic(dt: number): void {
     const port = this.port
     const moving = this.ships.find((ship) => ship.channelBusy) ?? null
+    const power = port.levels.tug / Math.max(1, this.tugs.length)
     const passing = this.ships.some((ship) => ship.stage === 'depart' && Math.abs(ship.x - TUG_QUAY.x - 0.5) < ship.length / 2 + 1.2)
-    this.tugs.forEach((tug, slot) => tug.update(dt, moving ? this.station(moving, slot) : null, passing, this.water))
+    this.tugs.forEach((tug, slot) => tug.update(dt * Math.max(1, power), moving ? this.station(moving, slot) : null, passing, this.water))
     for (const ship of this.ships) {
       const tugs = ship === moving ? this.tugs.filter((tug) => tug.attending).length : 0
       const guided = port.boost('farola') > 1 && (ship.stage === 'arrive' || ship.stage === 'berth') ? 4 / 3 : 1
-      if (ship.update(dt, (1 + 0.25 * tugs) * guided) === 'gone') port.stats.ships++
+      if (ship.update(dt, (1 + STEP.tug * tugs * power) * guided) === 'gone') port.stats.ships++
     }
     // The dredger has the channel to itself. It sets off once the last ship under way has cleared it.
     if (this.dredger) {
@@ -1537,7 +1620,7 @@ export class Terminal {
     const work = ship.call?.work
     if (work) return ship.stage === 'work' && ship.progress >= work.need && (work.built === true || ship.lift < 1e-3)
     if (ship.stage !== 'work' || ship.importsLeft > 0 || ship.pendingLoads > 0) return false
-    if (this.cranes.some((c) => c.task?.ship === ship)) return false
+    if (this.cranes.some((c) => c.task?.ship === ship || (c.next && this.ships[c.berth] === ship))) return false
     return ship.loaded >= ship.loadTarget || ship.starved > STARVE_LIMIT
   }
 
@@ -1628,7 +1711,7 @@ export class Terminal {
   private work(crane: Crane, i: number, dt: number): void {
     {
       const ship = this.ships[crane.berth]
-      if (ship.stage !== 'work' || (!crane.manned && !crane.task)) return
+      if (ship.stage !== 'work' || (!crane.manned && !crane.task && !crane.next)) return
       const heft = CARGO[ship.call!.cargo].heft
       const reachable = (x: number) => crane.canStart(x, this.cranes, i)
 
@@ -1637,12 +1720,13 @@ export class Terminal {
         const task = crane.task
         if (task.kind === 'unload' && !task.carrier) {
           const carrier = this.summon(task.x)
-          const slot = carrier ? this.yard.reserveSlot('import', this.haul(task.x), this.bayOpen(carrier)) : null
-          if (carrier && slot) {
-            const stackX = this.yard.colX(slot.col)
+          const count = task.picks.reduce((sum, pick) => sum + pick.count, 0)
+          const slots = carrier ? this.yard.reserveSlots('import', count, this.haul(task.x), this.bayOpen(carrier)) : null
+          if (carrier && slots) {
+            const stackX = this.yard.colX(slots[0].col)
             task.carrier = carrier
             this.assign(carrier, task.x, stackX)
-            carrier.fetchImport(task.x, slot, stackX)
+            carrier.fetchImport(task.x, slots, stackX)
           } else if (crane.waitingForCarrier) {
             if (carrier) this.lost.yard += dt
             else this.lost.tractors += dt
@@ -1650,36 +1734,91 @@ export class Terminal {
         } else if (crane.waitingForCarrier) {
           this.lost.tractors += dt
         }
+        this.callAhead(crane, ship)
         return
       }
 
       const unload = ship.nextUnload(crane.zone[0], crane.zone[1], reachable) ?? ship.nextUnload(0, 1, reachable)
       if (unload !== null) {
-        crane.start({ kind: 'unload', ship, col: unload, x: ship.colX(unload), carrier: null, heft })
+        const { trip, hook } = this.capacity
+        const picks = this.bay(ship, unload, trip, hook, (col) => ship.importsOn(col))
+        crane.start({ kind: 'unload', ship, picks, x: ship.colX(unload), carrier: null, heft })
         return
       }
-      if (ship.loaded + ship.pendingLoads >= ship.loadTarget) return
+      crane.wants = null
+      if (!crane.next && ship.loaded + ship.pendingLoads >= ship.loadTarget) return
       const load = ship.nextLoad(crane.zone[0], crane.zone[1], reachable) ?? ship.nextLoad(0, 1, reachable)
       if (load === null) return
       const x = ship.colX(load)
+      crane.wants = x
+      if (crane.next) {
+        // What was called up ahead is here, or on its way: to the crane with it as soon as the bay is clear. One that
+        // had more aboard than the last bay had room for is under the crane already.
+        const next = crane.next
+        if (!(next.holding || next.ready) || !this.clear(x, next)) {
+          this.lost.tractors += dt
+          return
+        }
+        const picks = this.bay(ship, load, next.cargo.length, this.capacity.hook, (col) => ship.roomOn(col))
+        this.claims.set(next, [{ x, place: 'quay' }])
+        next.bring(x)
+        crane.start({ kind: 'load', ship, picks, x, carrier: next, heft })
+        if (picks.reduce((sum, { count }) => sum + count, 0) === next.cargo.length) crane.next = null
+        return
+      }
       const carrier = this.summon(x)
-      const pick = carrier ? this.yard.reserveBox('export', this.haul(x), Infinity, this.bayOpen(carrier)) : null
+      const { trip, hook } = this.capacity
+      const space = Math.min(trip, ship.loadTarget - ship.loaded - ship.pendingLoads)
+      const room = this.bay(ship, load, space, hook, (col) => ship.roomOn(col)).reduce((sum, { count }) => sum + count, 0)
+      const found = carrier ? this.yard.reserveBoxes('export', room, this.haul(x), Infinity, this.bayOpen(carrier)) : null
       if (!carrier) {
         this.lost.tractors += dt
         return
       }
-      if (!pick) {
+      if (!found) {
         this.lost.exports += dt
         if (ship.pendingLoads === 0) ship.starved += dt
         return
       }
       ship.starved = 0
-      ship.pendingLoads++
-      const stackX = this.yard.colX(pick.ref.col)
+      ship.pendingLoads += found.length
+      const stackX = this.yard.colX(found[0].ref.col)
       this.assign(carrier, x, stackX)
-      carrier.fetchExport(x, pick.ref, pick.box, stackX)
-      crane.start({ kind: 'load', ship, col: load, x, carrier, heft })
+      carrier.fetchExport(x, found, stackX)
+      crane.start({ kind: 'load', ship, picks: this.bay(ship, load, found.length, hook, (col) => ship.roomOn(col)), x, carrier, heft })
     }
+  }
+
+  // Sends a tractor for the next exports while the crane is still busy, where the port plans that far ahead.
+  private callAhead(crane: Crane, ship: Ship): void {
+    if (!this.port.levels.dispatch || crane.next || ship.importsLeft > 0) return
+    const count = Math.min(this.capacity.trip, ship.loadTarget - ship.loaded - ship.pendingLoads)
+    if (count <= 0) return
+    const carrier = this.idleCarrier(crane.x)
+    const found = carrier && this.yard.reserveBoxes('export', count, this.haul(crane.x), Infinity, this.bayOpen(carrier))
+    if (!carrier || !found) return
+    ship.pendingLoads += found.length
+    const stackX = this.yard.colX(found[0].ref.col)
+    this.resting.delete(carrier)
+    this.claims.set(carrier, [{ x: stackX, place: 'bay' }])
+    carrier.fetchExport(null, found, stackX)
+    crane.next = carrier
+  }
+
+  // The lifts that fill one tractor: so many boxes in all, from the stack picked and then from others across the same
+  // bay, with no more on the hook at once than it can take. `has` is how many a stack can give or has room for.
+  private bay(ship: Ship, col: number, trip: number, hook: number, has: (col: number) => number): Pick[] {
+    const picks: Pick[] = []
+    let left = trip
+    for (const from of [col, ...ship.abreast(col).sort((a, b) => has(b) - has(a))]) {
+      for (let here = has(from); here > 0 && left > 0;) {
+        const count = Math.min(here, left, hook)
+        picks.push({ col: from, count })
+        here -= count
+        left -= count
+      }
+    }
+    return picks
   }
 
   private craneOver = (x: number): boolean => this.cranes.some((crane) => Math.abs(crane.x - x) < CRANE_REACH)
@@ -1699,44 +1838,67 @@ export class Terminal {
     return (col) => !this.unworked.has(this.yard.blockOf(col)) && !this.taken({ x: this.yard.colX(col), place: 'bay' }, by)
   }
 
-  private lift(col: number, lift: Lift): void {
-    this.gantries.get(this.yard.blockOf(col))!.request(lift)
+  private lift(col: number, lifts: Lift[]): void {
+    for (const lift of lifts) this.gantries.get(this.yard.blockOf(col))!.request(lift)
   }
 
-  private stow(vehicle: Carrier | Truck, slot: StackRef, kind: 'import' | 'export', done: () => void): Lift {
-    const yard = this.yard
-    return {
-      from: () => vehicle.deckWorld(),
-      to: () => yard.slotPos(slot, yard.height(slot)),
-      dig: () => 0,
-      pick: () => vehicle.unmount(),
-      drop: (mesh) => {
-        // How long an import waits for its truck depends on what is in it.
-        const [soonest, latest] = CARGO[(mesh.userData.cargo as CargoId | undefined) ?? 'goods'].dwell
-        const slow = this.port.def.rules?.dwell ?? 1
-        const ready = kind === 'import' ? this.game.time + (soonest + random() * (latest - soonest)) * slow : 0
-        yard.deposit(slot, mesh.userData.color as number, kind, ready)
-        this.pool.release(mesh)
-        done()
-      },
+  // Off a vehicle and onto the stacks: a lift for every few boxes bound for the same stack.
+  private stow(vehicle: Carrier | Truck, slots: StackRef[], kind: 'import' | 'export', emptied: () => void, done: () => void): Lift[] {
+    const { yard } = this
+    const hook = this.capacity.yard
+    const lifts: { slot: StackRef; count: number }[] = []
+    for (const slot of slots) {
+      const last = lifts.at(-1)
+      if (last && last.slot.row === slot.row && last.count < hook) last.count++
+      else lifts.push({ slot, count: 1 })
     }
+    return lifts.map(({ slot, count }, i) => ({
+      from: () => vehicle.deckWorld(vehicle.cargo.length - 1),
+      to: () => yard.slotPos(slot, yard.height(slot) + count - 1),
+      dig: () => 0,
+      pick: () => {
+        const meshes = vehicle.unmount(count)
+        if (i === lifts.length - 1) emptied()
+        return meshes
+      },
+      drop: (meshes) => {
+        for (const mesh of [...meshes].reverse()) {
+          // How long an import waits for its truck depends on what is in it.
+          const [soonest, latest] = CARGO[(mesh.userData.cargo as CargoId | undefined) ?? 'goods'].dwell
+          const slow = this.port.def.rules?.dwell ?? 1
+          const ready = kind === 'import' ? this.game.time + (soonest + random() * (latest - soonest)) * slow : 0
+          yard.deposit(slot, mesh.userData.color as number, kind, ready)
+          this.pool.release(mesh)
+        }
+        if (i === lifts.length - 1) done()
+      },
+    }))
   }
 
-  private fetch(vehicle: Carrier | Truck, ref: StackRef, box: YardBox, done: () => void): Lift {
-    const yard = this.yard
-    return {
-      from: () => yard.posOf(ref, box),
-      to: () => vehicle.deckWorld(),
-      dig: () => DIG_TIME * yard.above(ref, box),
-      pick: () => {
+  // Out of the stacks and onto a vehicle: a lift for every few boxes that lie one on another.
+  private fetch(vehicle: Carrier | Truck, picks: Stored[], done: () => void): Lift[] {
+    const { yard } = this
+    const hook = this.capacity.yard
+    const lifts: Stored[][] = []
+    for (const pick of picks) {
+      const last = lifts.at(-1)
+      if (last && last.length < hook && last[0].ref.row === pick.ref.row
+        && yard.above(pick.ref, pick.box) === yard.above(last.at(-1)!.ref, last.at(-1)!.box) + 1) last.push(pick)
+      else lifts.push([pick])
+    }
+    return lifts.map((group, i) => ({
+      from: () => yard.posOf(group[0].ref, group[0].box),
+      to: () => vehicle.deckWorld(vehicle.cargo.length + group.length - 1),
+      dig: () => DIG_TIME * yard.above(group[0].ref, group[0].box),
+      pick: () => group.map(({ ref, box }) => {
         yard.extract(ref, box)
         return this.pool.get(box.color)
+      }),
+      drop: (meshes) => {
+        for (const mesh of [...meshes].reverse()) vehicle.mount(mesh)
+        if (i === lifts.length - 1) done()
       },
-      drop: (mesh) => {
-        vehicle.mount(mesh)
-        done()
-      },
-    }
+    }))
   }
 
   private runCarrier(carrier: Carrier, dt: number): void {
@@ -1744,18 +1906,8 @@ export class Terminal {
     if (carrier.idle && !this.resting.has(carrier)) this.park(carrier)
     if (!carrier.advance(dt)) return
     const job = carrier.job!
-    if (job.kind === 'import') {
-      const lift = this.stow(carrier, job.slot, 'import', () => {})
-      const pick = lift.pick
-      lift.pick = () => {
-        const mesh = pick()
-        carrier.finish()
-        return mesh
-      }
-      this.lift(job.slot.col, lift)
-    } else {
-      this.lift(job.ref.col, this.fetch(carrier, job.ref, job.box, () => carrier.toApron()))
-    }
+    if (job.kind === 'import') this.lift(job.slots[0].col, this.stow(carrier, job.slots, 'import', () => carrier.finish(), () => {}))
+    else this.lift(job.picks[0].ref.col, this.fetch(carrier, job.picks, () => carrier.toApron()))
   }
 
   private gate(dt: number): void {
@@ -1767,7 +1919,7 @@ export class Terminal {
     // Customs can slow the gate, and so can the road: in the rush only some of the trucks get through.
     const slow = (g.time < port.gateSlowUntil ? 2 : 1) / (this.rush ? port.def.rules!.rush!.crawl : 1)
     this.gateClock += dt
-    if (!lanes || this.gateClock < (GATE_INTERVAL * slow) / port.vigour(g.time) / clerks.reduce((sum, clerk) => sum + pace(clerk, 'gate'), 0)) return
+    if (!lanes || this.gateClock < (GATE_INTERVAL * slow) / this.hustle / port.vigour(g.time) / clerks.reduce((sum, clerk) => sum + pace(clerk, 'gate'), 0)) return
     if (this.trucks.filter((t) => t.active).length >= lanes * TRUCKS_PER_LANE) return
 
     let wanted = 0
@@ -1781,14 +1933,21 @@ export class Terminal {
     if (this.trucks.some((t) => t.active && t.x > TRUCK_SPAWN_X - 0.6 && Math.abs(t.z - TOWN_IN_Z) < 0.05)) return
     const berthX = BERTH_X[this.staging()]
     const open = this.bayOpen(null)
-    const drop = needExport ? this.yard.reserveSlot('export', this.near(berthX), open) : null
-    const pick = this.yard.reserveBox('import', this.near(drop ? this.yard.colX(drop.col) : GATE_STOP_X), g.time, open)
+    const { truck } = this.capacity
+    const drop = needExport ? this.yard.reserveSlots('export', truck, this.near(berthX), open) : null
+    const pick = this.yard.reserveBoxes('import', truck, this.near(drop ? this.yard.colX(drop[0].col) : GATE_STOP_X), g.time, open)
     if (!drop && !pick) return
     this.gateClock = 0
     this.sendTruck(drop, pick, this.truckSerial++ % lanes)
   }
 
-  private sendTruck(drop: StackRef | null, pick: { ref: StackRef; box: YardBox } | null, lane: number): void {
+  // How many times faster than the first ones trucks drive, and are dealt with at the gate.
+  private get hustle(): number {
+    return 1 + STEP.truck * this.port.levels.truckSpeed
+  }
+
+  private sendTruck(drop: StackRef[] | null, pick: Stored[] | null, lane: number): void {
+    const tier = tierOf(this.port.levels.truckSpeed, RIGS)
     let truck = this.trucks.find((t) => !t.active)
     if (!truck) {
       truck = new Truck()
@@ -1797,11 +1956,12 @@ export class Terminal {
       this.roadside.add(truck.group)
     }
     const t = truck
+    t.restyle(tier)
     const yard = this.yard
     const bay = (col: number): Spot => ({ x: yard.colX(col), place: 'bay' })
-    this.claims.set(t, [...(drop ? [bay(drop.col)] : []), ...(pick ? [bay(pick.ref.col)] : [])])
+    this.claims.set(t, [...(drop ? [bay(drop[0].col)] : []), ...(pick ? [bay(pick[0].ref.col)] : [])])
     // Ask the block's yard crane for a lift, then wait until it is done.
-    const lifted = (col: number, make: (done: () => void) => Lift) => {
+    const lifted = (col: number, make: (done: () => void) => Lift[]) => {
       let state = 0
       return () => {
         if (state === 0) {
@@ -1811,7 +1971,7 @@ export class Terminal {
         return state === 2
       }
     }
-    t.speed = 1.2
+    t.speed = 1.2 * this.hustle
     t.place(TRUCK_SPAWN_X, TOWN_IN_Z, Math.PI)
     const stopX = GATE_STOP_X + BOOTH_STOP - lane * BOOTH_PITCH
     const steps = [
@@ -1820,24 +1980,24 @@ export class Terminal {
       t.trip(() => t.follow([
         { x: GATE_X + 0.7, z: TOWN_IN_Z }, { x: GATE_X, z: TOWN_IN_Z, chain: true }, { x: GATE_X, z: BAY_Z }, { x: stopX, z: BAY_Z },
       ])),
-      t.wait(() => 1.2),
+      t.wait(() => 1.2 / this.hustle),
     ]
     if (drop) {
-      t.mount(this.pool.get(this.anyBox()))
-      this.exportsInbound++
+      for (const _ of drop) t.mount(this.pool.get(this.anyBox()))
+      this.exportsInbound += drop.length
       steps.push(
-        t.trip(() => t.go(bay(drop.col))),
-        lifted(drop.col, (done) => this.stow(t, drop, 'export', () => {
-          this.exportsInbound--
-          this.flow.gateIn++
+        t.trip(() => t.go(bay(drop[0].col))),
+        lifted(drop[0].col, (done) => this.stow(t, drop, 'export', () => {}, () => {
+          this.exportsInbound -= drop.length
+          this.flow.gateIn += drop.length
           done()
         })),
       )
     }
     if (pick) {
       steps.push(
-        t.trip(() => t.go(bay(pick.ref.col))),
-        lifted(pick.ref.col, (done) => this.fetch(t, pick.ref, pick.box, done)),
+        t.trip(() => t.go(bay(pick[0].ref.col))),
+        lifted(pick[0].ref.col, (done) => this.fetch(t, pick, done)),
       )
     }
     steps.push(
@@ -1846,10 +2006,8 @@ export class Terminal {
         t.leave()
       }),
       () => {
-        if (t.cargo) {
-          this.pool.release(t.unmount())
-          this.flow.gateOut++
-        }
+        this.flow.gateOut += t.cargo.length
+        for (const mesh of t.unmount(t.cargo.length)) this.pool.release(mesh)
         this.port.stats.trucks++
         return true
       },

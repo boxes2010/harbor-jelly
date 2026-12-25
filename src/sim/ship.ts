@@ -170,7 +170,8 @@ export class Ship {
   private crafts = new Map<VesselId, Form>()
   // Cuts off the part of a hull not yet built. Kept far away for every other ship.
   private unbuilt = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6)
-  private forms: Record<ClassId, Form>
+  // A form for each size of ship that has called here so far.
+  private forms: Partial<Record<ClassId, Form>> = {}
   private form: Form
   private cols: Column[] = []
   // The livery of the box in every slot, whether or not a box is there now.
@@ -197,11 +198,7 @@ export class Ship {
       new THREE.Plane(new THREE.Vector3(-1, 0, 0), BLOCK.x1),
       this.unbuilt,
     ]
-    this.forms = {
-      feeder: new Form(CLASSES.feeder), panamax: new Form(CLASSES.panamax), neo: new Form(CLASSES.neo),
-    }
-    this.form = this.forms.feeder
-    for (const form of Object.values(this.forms)) this.group.add(form.group)
+    this.form = this.sized('feeder')
     this.group.add(...this.lines)
   }
 
@@ -305,7 +302,7 @@ export class Ship {
     this.raise = 0
     this.unbuilt.constant = 1e6
     for (const form of [...Object.values(this.forms), ...this.crafts.values()]) form.group.visible = false
-    this.form = call.work && !call.work.own ? this.craft(call.work.vessel) : this.forms[call.ship]
+    this.form = call.work && !call.work.own ? this.craft(call.work.vessel) : this.sized(call.ship)
     this.form.group.visible = true
     this.form.dress(call.name, call.hull)
     if (call.urgent && !this.flags) this.group.add((this.flags = hurryFlags()))
@@ -340,6 +337,15 @@ export class Ship {
     this.clock = 0
     this.group.visible = true
     this.place(0)
+  }
+
+  private sized(size: ClassId): Form {
+    let form = this.forms[size]
+    if (!form) {
+      form = this.forms[size] = new Form(CLASSES[size])
+      this.group.add(form.group)
+    }
+    return form
   }
 
   private craft(vessel: VesselId): Form {
@@ -403,19 +409,38 @@ export class Ship {
     return this.form.group.localToWorld(this.form.local(col, this.height(col)))
   }
 
-  takeImport(col: number): number {
-    const color = this.tints[col][this.height(col) - 1]
-    this.cols[col].imports--
-    this.unloaded++
-    this.draw()
-    return color
+  // How many imports stand on a stack, and how many more boxes it has room for.
+  importsOn(col: number): number {
+    return this.cols[col].imports
   }
 
-  placeExport(col: number, color: number): void {
-    this.tints[col][this.height(col)] = color
-    this.cols[col].exports++
-    this.loaded++
-    this.pendingLoads--
+  roomOn(col: number): number {
+    return this.cols[col].imports ? 0 : this.spec.tiers - this.height(col)
+  }
+
+  // The other stacks across the same bay.
+  abreast(col: number): number[] {
+    const { rows } = this.spec
+    const first = Math.floor(col / rows) * rows
+    return Array.from({ length: rows }, (_, k) => first + k).filter((other) => other !== col)
+  }
+
+  // Takes boxes off the top of a stack. Returns their colours, the top one first.
+  takeImports(col: number, count: number): number[] {
+    const top = this.height(col)
+    this.cols[col].imports -= count
+    this.unloaded += count
+    this.draw()
+    return Array.from({ length: count }, (_, k) => this.tints[col][top - 1 - k])
+  }
+
+  // Sets boxes down on a stack, the bottom one first.
+  placeExports(col: number, colors: number[]): void {
+    const from = this.height(col)
+    colors.forEach((color, k) => (this.tints[col][from + k] = color))
+    this.cols[col].exports += colors.length
+    this.loaded += colors.length
+    this.pendingLoads -= colors.length
     this.draw()
   }
 

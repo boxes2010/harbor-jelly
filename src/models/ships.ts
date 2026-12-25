@@ -4,10 +4,11 @@ import { BAY_PITCH, DECK, FREEBOARD, type ClassId, type ShipClass } from '../sim
 import { C, FINISH } from '../style'
 
 // Where the house stands: at the stern, at the stern with deck cranes, two bays forward of the stern,
-// or split in two with the funnel aft and the bridge forward.
-export type Plan = 'aft' | 'geared' | 'mid' | 'twin'
+// split in two with the funnel aft and the bridge forward, or with the bridge right up in the bow.
+export type Plan = 'aft' | 'geared' | 'mid' | 'twin' | 'bow'
 const PLANS: Record<ClassId, Plan[]> = {
   feeder: ['aft', 'geared'], panamax: ['aft', 'mid'], neo: ['aft', 'twin'],
+  mega: ['twin', 'aft'], malacca: ['twin', 'bow'], titan: ['bow'],
 }
 const ACCENTS = [C.signalYellow, C.white, C.orange, C.signalRed]
 const FUNNELS = 3
@@ -34,6 +35,7 @@ export function bayXs(spec: ShipClass, plan: Plan): number[] {
   const run = (from: number, count: number) => Array.from({ length: count }, (_, i) => stern + from + i * BAY_PITCH)
   if (plan === 'mid') return [...run(0.36, 2), ...run(1.1, spec.bays - 2)]
   if (plan === 'twin') return [...run(0.46, 3), ...run(1.37, spec.bays - 3)]
+  if (plan === 'bow') return run(0.5, spec.bays)
   return run(0.78, spec.bays)
 }
 
@@ -220,6 +222,23 @@ function build(spec: ShipClass, rig: Rig): THREE.Group {
       bulb(0.006, C.lampWhite, stern + 0.1, DECK + 0.105, 0),
       chip(0.05, 0.02, 0.05, C.iron, stern + 0.17, DECK + 0.01, 0),
     )
+  } else if (rig.plan === 'bow') {
+    // A low house in the bow with the boxes sheltered behind it, and two sails that turn on the spot to catch the wind.
+    const x = l - 0.42
+    const roof = tower(x, 0.16, beam * 0.7, 0.36)
+    mast(x + 0.02, roof, 0.05)
+    g.add(rbox(0.2, 0.14, beam * 0.62, C.white, stern + 0.24, DECK + 0.07, 0, 0.03), pane(0.14, 0.017, 0.006, stern + 0.24, DECK + 0.1, beam * 0.31 + 0.001))
+    funnel(stern + 0.3, DECK + 0.14, 0.14)
+    lifeboat(stern + 0.24, DECK + 0.05, beam * 0.31)
+    for (const [at, height] of [[stern + 0.09, cargo + 0.06], [l - 0.24, 0.32]]) {
+      g.add(
+        cyl(0.03, 0.03, height, C.white, at, DECK + height / 2, 0),
+        cyl(0.042, 0.042, 0.012, C.white, at, DECK + height, 0),
+        inTrim(cyl(0.0308, 0.0308, height * 0.16, C.white, at, DECK + height * 0.8, 0)),
+        inTrim(cyl(0.0308, 0.0308, height * 0.06, C.white, at, DECK + height * 0.55, 0)),
+        cyl(0.038, 0.042, 0.024, C.iron, at, DECK + 0.012, 0),
+      )
+    }
   } else {
     g.add(rbox(0.17, 0.16, beam * 0.6, C.white, stern + 0.24, DECK + 0.08, 0, 0.018))
     g.add(pane(0.12, 0.017, 0.006, stern + 0.24, DECK + 0.115, beam * 0.3 + 0.001))

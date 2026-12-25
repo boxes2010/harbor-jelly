@@ -126,7 +126,7 @@ if (params.get('levels') === 'max') {
   for (const port of game.owned) {
     port.levels.berth = 1
     for (const u of UPGRADES) port.levels[u.id] = port.maxLevel(u.id)
-    port.contracts = port.def.contracts.slice(0, 6).map((c) => c.id)
+    port.contracts = port.def.contracts.map((c) => c.id)
   }
 }
 // ?homes=asiaeu@1,transpac@2 keeps those lines' ships for those berths, ?first=1 gives a berth first call on tractors.
@@ -413,7 +413,6 @@ const draw = params.has('flat') ? () => renderer.render(scene, camera) : () => {
 const fastForward = Number(params.get('ff') ?? 0)
 if (fastForward) {
   rush(fastForward)
-  scenery(FRAME)
   const { port, terminal } = worldOf(game.port)
   console.log('STATS ' + JSON.stringify({
     port: port.def.name, minutes: Math.round(game.time / 60), money: Math.round(game.money),

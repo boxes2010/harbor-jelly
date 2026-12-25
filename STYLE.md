@@ -30,7 +30,7 @@ Colour and shape values live in `src/style.ts`. This file explains the rules beh
   Warships are the exception: `slate` hulls and `steel` upperworks, with no accent.
 - A crane's colour says whose it is: `signalYellow` for a yard's own gear (the shipyard gantry, the winch houses
   of a slip or ship lift), the signal colours for quay cranes.
-- Glowing things (`lampWarm`, `lampWhite`, `lampGreen`, `lampRed`, `lampAmber`) are small emissive spheres or
+- Glowing things (`lampWarm`, `lampWhite`, `lampGreen`, `lampRed`, `lampAmber`, `lampIce`) are small emissive spheres or
   cylinders (`bulb()`), never large surfaces. Red marks the top of something tall, amber something that moves.
 
 ## Shape
@@ -54,7 +54,10 @@ which bakes it into a few meshes; only parts that move on their own stay separat
   high point. Do not add greebles.
 - **Variety comes from real differences.** A ship's design follows from its name (`rigFor`): where the house
   stands, the funnel, the accent colour. A quay crane's generation follows from its berth. A yard crane and a
-  tractor change model when their speed upgrade reaches a new tier. Trucks come in three makes.
+  tractor change model when their speed upgrade reaches a new tier. Trucks come in three makes, until faster ones take their place.
+- **The machines of tomorrow** are what the last levels of speed bring: `white` shells with soft ends and splayed or
+  slim legs, one band of the machine's own colour, nobody aboard, and small `lampIce` bulbs in a row. `lampIce` is
+  kept for them. They stay toys: chunky, matte, no large glowing surfaces.
 - **State is shown by the model.** A quay crane lifts its boom while its berth is empty. A berthed ship is made
   fast with a head and a stern line. Funnels smoke only while a ship manoeuvres. One tug lies at the service
   quay for every tug the port owns. Better crane drives put a switch house, then two and an amber beacon, on a

@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu'
+import { BOX } from '../kit'
 import { TRUCK_STYLES, tractor, truck } from '../models/vehicles'
 import { C } from '../style'
 import {
   APRON_Z, BAY_Z, DECK_LOCAL_Y, GATE_OUT, GROUND_Y, LANE_EAST, LANE_WEST, TOWN_OUT_Z, TRUCK_SPAWN_X,
 } from './layout'
 import { random } from './random'
-import { AISLES, AISLE_TURN, type StackRef, type YardBox } from './yard'
+import { AISLES, AISLE_TURN, type StackRef, type Stored } from './yard'
 
 // Somewhere a vehicle is served or waits: a bay beside the stacks, or a bay on the apron under the quay cranes.
 export type Place = 'bay' | 'quay'
@@ -83,7 +84,8 @@ export class Vehicle {
   // How many knots have had to be undone, for checking that it stays rare.
   static knots = 0
   readonly group = new THREE.Group()
-  cargo: THREE.Mesh | null = null
+  // The boxes on its bed, the bottom one first.
+  readonly cargo: THREE.Mesh[] = []
   speed = 1
   // Everything else on this port's roads.
   traffic: Vehicle[] = []
@@ -130,19 +132,19 @@ export class Vehicle {
 
   mount(mesh: THREE.Mesh): void {
     this.group.add(mesh)
-    mesh.position.set(-0.02, DECK_LOCAL_Y, 0)
+    mesh.position.set(-0.02, DECK_LOCAL_Y + BOX.h * this.cargo.length, 0)
     mesh.quaternion.identity()
-    this.cargo = mesh
+    this.cargo.push(mesh)
   }
 
-  unmount(): THREE.Mesh {
-    const mesh = this.cargo!
-    this.cargo = null
-    return mesh
+  // Takes off the topmost boxes, the top one first.
+  unmount(count = 1): THREE.Mesh[] {
+    return this.cargo.splice(this.cargo.length - count, count).reverse()
   }
 
-  deckWorld(): THREE.Vector3 {
-    return this.group.localToWorld(new THREE.Vector3(-0.02, DECK_LOCAL_Y, 0))
+  // Where a box lies in the pile on its bed, counting from the bottom.
+  deckWorld(tier = 0): THREE.Vector3 {
+    return this.group.localToWorld(new THREE.Vector3(-0.02, DECK_LOCAL_Y + BOX.h * tier, 0))
   }
 
   // The ground this vehicle holds: its own length, or all of a move across lanes once that has begun.
@@ -317,12 +319,13 @@ export class Vehicle {
 }
 
 type CarrierJob =
-  | { kind: 'import'; x: number; stackX: number; slot: StackRef }
-  | { kind: 'export'; x: number; stackX: number; ref: StackRef; box: YardBox }
+  | { kind: 'import'; x: number; stackX: number; slots: StackRef[] }
+  // `x` is null while it is not yet known where on the quay the boxes are wanted.
+  | { kind: 'export'; x: number | null; stackX: number; picks: Stored[] }
 
-export type CarrierState = 'idle' | 'toApron' | 'atApron' | 'toStack' | 'handling'
+export type CarrierState = 'idle' | 'toApron' | 'atApron' | 'toStack' | 'handling' | 'holding'
 
-// Yard tractor: shuttles one box at a time between the quay cranes and the yard.
+// Yard tractor: shuttles boxes between the quay cranes and the yard.
 export class Carrier extends Vehicle {
   state: CarrierState = 'idle'
   job: CarrierJob | null = null
@@ -353,31 +356,45 @@ export class Carrier extends Vehicle {
     return this.state === 'atApron'
   }
 
-  fetchImport(x: number, slot: StackRef, stackX: number): void {
-    this.job = { kind: 'import', x, stackX, slot }
+  fetchImport(x: number, slots: StackRef[], stackX: number): void {
+    this.job = { kind: 'import', x, stackX, slots }
     this.toApron()
   }
 
-  fetchExport(x: number, ref: StackRef, box: YardBox, stackX: number): void {
-    this.job = { kind: 'export', x, stackX, ref, box }
+  fetchExport(x: number | null, picks: Stored[], stackX: number): void {
+    this.job = { kind: 'export', x, stackX, picks }
     this.toStack()
   }
 
-  // Crane has set a box down on the deck.
-  receive(mesh: THREE.Mesh): void {
-    this.mount(mesh)
-    this.toStack()
+  // Crane has set boxes down on the deck, the bottom one first. With the last of them it is off to the stacks.
+  receive(meshes: THREE.Mesh[], last: boolean): void {
+    for (const mesh of meshes) this.mount(mesh)
+    if (last) this.toStack()
   }
 
-  // Crane lifts the box off; the tractor is free again.
-  give(): THREE.Mesh {
-    this.finish()
-    return this.unmount()
+  // Crane lifts boxes off, the top one first. Once it is empty the tractor is free again.
+  give(count: number): THREE.Mesh[] {
+    const meshes = this.unmount(count)
+    if (!this.cargo.length) this.finish()
+    return meshes
+  }
+
+  // Loaded, and waiting to be told where.
+  get holding(): boolean {
+    return this.state === 'holding'
+  }
+
+  // Takes what it has fetched to a quay crane, or on to another bay with what the last one left aboard.
+  bring(x: number): void {
+    if (this.ready && Math.abs(this.job!.x! - x) < 1e-6) return
+    this.job!.x = x
+    this.toApron()
   }
 
   toApron(): void {
-    this.go({ x: this.job!.x, place: 'quay' })
-    this.state = 'toApron'
+    const { x } = this.job!
+    this.state = x === null ? 'holding' : 'toApron'
+    if (x !== null) this.go({ x, place: 'quay' })
   }
 
   private toStack(): void {
@@ -408,14 +425,27 @@ const CABS = [C.white, C.signalBlue, C.signalRed, C.teal, C.cream]
 export class Truck extends Vehicle {
   active = false
   dt = 0
+  private tier = 0
+  private readonly make: [style: number, color: string]
   private steps: (() => boolean)[] = []
   private index = 0
 
   constructor() {
     // One draw decides both the colour and the make of truck.
     const pick = Math.floor(random() * CABS.length * TRUCK_STYLES)
-    super(truck(Math.floor(pick / CABS.length), CABS[pick % CABS.length]))
+    const make: [number, string] = [Math.floor(pick / CABS.length), CABS[pick % CABS.length]]
+    super(truck(...make))
+    this.make = make
     this.group.visible = false
+  }
+
+  // Swap the truck for another generation.
+  restyle(tier: number): void {
+    if (tier === this.tier) return
+    this.tier = tier
+    this.body.removeFromParent()
+    this.body = truck(...this.make, tier)
+    this.group.add(this.body)
   }
 
   run(steps: (() => boolean)[]): void {

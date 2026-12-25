@@ -368,7 +368,7 @@ export function buildHarbor(def: PortDef): Harbor {
     group.add(object)
     // Out at the very edge, clear of the widest ship in the channel.
     object.scale.setScalar(0.8)
-    floaters.push({ object, x, z: 1.075, span: 0.04 })
+    floaters.push({ object, x, z: BLOCK.z1 - 0.025, span: 0.04 })
   }
   return { group, floaters, town }
 }

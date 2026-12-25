@@ -5,7 +5,7 @@ import { C, FINISH, FORM } from './style'
 
 // The cut block the port sits on. The quay runs west from the town, long enough for four berths, and past the
 // last of them to the goods yard. The terminal's own roads and buildings lie between TERMINAL_X0 and TERMINAL_X1.
-export const BLOCK = { x0: -17, x1: 8, z0: -1.2, z1: 1.1 }
+export const BLOCK = { x0: -17, x1: 8, z0: -1.2, z1: 1.3 }
 export const QUAY_Z = 0
 export const QUAY_TOP = 0.14
 export const SEABED = -0.25

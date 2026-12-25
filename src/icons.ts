@@ -43,6 +43,12 @@ const house = (x: number, y: number, w: number, h: number, wall: Tone, roof: Ton
 const dot = (x: number, y: number, r: number, tone: Tone) => `<circle cx="${x}" cy="${y}" r="${r}" ${fill(tone)}/>`
 const ground = (tone: Tone) => rect(2, 26.6, 28, 2.6, 1.3, tone)
 
+// Two boxes held together, for whatever carries more of them at a time.
+const pair = rect(19.4, 18.4, 11, 6, 1.4, 'signalBlue', 'stroke="var(--c-tile)" stroke-width="1.2"')
+  + rect(19.4, 24.4, 11, 6, 1.4, 'orange', 'stroke="var(--c-tile)" stroke-width="1.2"')
+const lorry = rect(2, 9, 17, 9, 1.5, 'orange') + rect(2, 18, 20, 3, 1, 'iron') + `<path d="M21 21V10.4q0-1.4 1.4-1.4h3.2q1.2 0 1.8 1.2l2.2 5q.4.8.4 1.8v4z" ${fill('signalBlue')}/>`
+  + `<path d="M23.4 11.2h2.2l1.8 4.2h-4z" ${fill('glass')}/>` + [7, 16, 25.5].map((x) => `<circle cx="${x}" cy="23.4" r="2.7" ${fill('rubber')}/>`).join('')
+
 export const ICONS: Record<UpgradeId, string> = {
   homes: svg(
     ground('cobble') + house(4, 14, 10, 13, 'faluRed', 'slate') + house(17, 17, 11, 10, 'ochre', 'roofTile')
@@ -138,6 +144,13 @@ export const ICONS: Record<UpgradeId, string> = {
     + line('M25 26V10.5M20.6 14.6L25 9.8l4.4 4.8', 'ink', 2.6),
   ),
   yardCrane: svg(gantry + faster),
+  spreader: svg(crane + pair),
+  trailer: svg(rect(3, 2.6, 17, 7.4, 1.5, 'orange') + tractor),
+  yardSpreader: svg(gantry + pair),
+  dispatch: svg(tractor + `<path d="M12 6.4a5.4 5.4 0 017.6 0M9.4 3.6a9.2 9.2 0 0112.8 0" fill="none" stroke="var(--c-ink)" stroke-width="1.8" stroke-linecap="round"/>` + dot(15.8, 8.4, 1.5, 'signalRed')),
+  truckSpeed: svg(lorry + faster),
+  truckLoad: svg(rect(2, 1.6, 17, 7.4, 1.5, 'teal') + lorry),
+  tools: svg(helmet(4, 20, 'signalYellow', 'amber') + spanner + faster),
   gate: svg(
     rect(2, 26.5, 28, 2.5, 1.2, 'asphalt') + rect(3, 12.5, 10, 14, 1.6, 'cream', edge)
     + rect(2, 9, 12, 4, 1.4, 'signalRed') + rect(5.6, 15.5, 4.8, 4.4, 1, 'glass')

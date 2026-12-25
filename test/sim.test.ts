@@ -8,8 +8,9 @@ import { reseed } from '../src/sim/random'
 import * as THREE from 'three/webgpu'
 import { BERTH_X } from '../src/sim/layout'
 import { ROOM_TO_GROW, URGENT } from '../src/sim/terminal'
+import type { Ship } from '../src/sim/ship'
 import { blockCenter } from '../src/sim/yard'
-import { maxOut, onTimeShare, sim } from './harness'
+import { firstMachines, maxOut, onTimeShare, sim } from './harness'
 import { Vehicle } from '../src/sim/vehicles'
 import { goodsSteps } from '../src/models/goods'
 import { buildTown } from '../src/models/town'
@@ -580,8 +581,7 @@ test('a save from before there were several ports becomes the first port', () =>
   expect(first.reliability).toBe(91)
   expect(first.contracts).toEqual(['feeder', 'intra'])
   expect(first.levels.crane).toBe(2)
-  // Stacks were once allowed a tier higher than the yard cranes can now reach.
-  expect(first.levels.stackHeight).toBe(2)
+  expect(first.levels.stackHeight).toBe(3)
   expect(first.stats.boxes).toBe(400)
   expect(second.owned).toBe(false)
 })
@@ -1029,9 +1029,9 @@ test('at Rotterdam a ship that needs all the depth of the channel waits for the 
   expect(deep.port.last.oranje.used).toBeLessThan(shallow.port.last.oranje.used + 0.3)
   expect(deep.port.stats.onTime).toBeGreaterThanOrEqual(shallow.port.stats.onTime)
   // Dredging goes one step further here than anywhere else, and then nothing waits.
-  expect(deep.port.maxLevel('dredge')).toBe(3)
-  expect(setOut(3).terminal.tideBound).toEqual([])
-  expect(sim().port.maxLevel('dredge')).toBe(2)
+  expect(deep.port.maxLevel('dredge')).toBe(6)
+  expect(setOut(6).terminal.tideBound).toEqual([])
+  expect(sim().port.maxLevel('dredge')).toBe(5)
 })
 
 test('at Shanghai the water is deep from the first day, and a typhoon stops the port after its warning', () => {
@@ -1040,7 +1040,7 @@ test('at Shanghai the water is deep from the first day, and a typhoon stops the 
     p.contracts = p.contracts.slice(0, 5)
   })
   const { warning, blow, every } = port.def.rules!.typhoon!
-  expect(port.levels.dredge).toBe(2)
+  expect(harbour('shanghai', () => {}).port.levels.dredge).toBe(2)
   expect(terminal.dredging).toBe(false)
   expect(terminal.signal).toBeNull()
   let waited = 0
@@ -1098,8 +1098,8 @@ test('at Yokohama the yard has no room to grow, and a late ship is fined', () =>
 })
 
 test('at Los Angeles the hands cost more, the trucks keep to the road, and imports wait longer', () => {
-  const la = harbour('losangeles', (p) => maxOut(p))
-  const home = sim((game) => maxOut(game.ports[0]))
+  const la = harbour('losangeles', (p) => firstMachines(p))
+  const home = sim((game) => firstMachines(game.ports[0]))
   la.run(1)
   home.run(1)
   expect(la.game.payroll(la.port)).toBeCloseTo(home.game.payroll(home.port) * 1.35, 5)
@@ -1127,7 +1127,7 @@ test('at Los Angeles the hands cost more, the trucks keep to the road, and impor
     rules.dwell = dwell
     try {
       reseed(12345)
-      const made = harbour('losangeles', (p) => maxOut(p))
+      const made = harbour('losangeles', (p) => firstMachines(p))
       made.run(1200)
       // How full it is swings with every ship, so it is judged over twenty minutes.
       let sum = 0
@@ -1425,5 +1425,85 @@ test('every step of a goods building puts something new in the goods yard', () =
     // It stands on its own ground, clear of the terminal's.
     expect(box.max.x, `${id} ${step}`).toBeLessThan(TERMINAL_X0)
     expect(box.min.x, `${id} ${step}`).toBeGreaterThan(BLOCK.x0)
+  }
+})
+
+// Every ladder climbed to its end and every line signed, the biggest ships included.
+const finished = (game: Game) => {
+  const [port] = game.ports
+  maxOut(port)
+  port.contracts = port.def.contracts.map((c) => c.id)
+}
+
+test('a finished port serves every line on time, with loads of several boxes and none of them lost', () => {
+  reseed(7)
+  const { port, terminal, run } = sim(finished)
+  const start = { imports: terminal.yard.count('import'), exports: terminal.yard.count('export') }
+  const seen = new Set<string>()
+  // How long any one ship at work has gone without a box moved.
+  const still = BERTH_X.map(() => ({ boxes: -1, seconds: 0 }))
+  let longest = 0
+  let overlaps = 0
+  const inside = terminal as unknown as { ships: Ship[]; carriers: unknown[]; trucks: unknown[]; cranes: unknown[] }
+  // The first ships of thirteen lines all come at once: judged once that is over.
+  run(900)
+  const before = { onTime: port.stats.onTime, late: port.stats.late }
+  run(1800, () => {
+    overlaps += terminal.overlaps
+    inside.ships.forEach((ship, berth) => {
+      if (ship.call) seen.add(ship.call.ship)
+      const boxes = ship.stage === 'work' ? ship.importsLeft * 1000 + ship.loaded : -1
+      still[berth] = { boxes, seconds: boxes >= 0 && boxes === still[berth].boxes ? still[berth].seconds + 1 : 0 }
+      longest = Math.max(longest, still[berth].seconds)
+    })
+  })
+  expect([...seen].sort()).toEqual(['feeder', 'malacca', 'mega', 'neo', 'panamax', 'titan'])
+  const onTime = port.stats.onTime - before.onTime
+  expect(onTime / (onTime + port.stats.late - before.late)).toBeGreaterThan(0.95)
+  expect(longest).toBeLessThan(120)
+  expect(overlaps).toBe(0)
+  const { landed, shipped, gateIn, gateOut } = terminal.flow
+  expect(port.stats.boxes).toBe(landed + shipped)
+  // What is not in the stacks is on a hook, a tractor or a truck, and there is only so much room on those.
+  const moving = 4 * (inside.carriers.length + inside.trucks.length) + 3 * (inside.cranes.length + port.blocks.length)
+  const imports = start.imports + landed - gateOut - terminal.yard.count('import')
+  const exports = start.exports + gateIn - shipped - terminal.yard.count('export')
+  for (const between of [imports, exports]) {
+    expect(between).toBeGreaterThanOrEqual(0)
+    expect(between).toBeLessThanOrEqual(moving)
+  }
+})
+
+test('with loads called ahead, a ship with odd corners left to fill is still finished', () => {
+  const { game, port, run } = sim((g) => {
+    maxOut(g.ports[0])
+    g.ports[0].contracts = []
+  })
+  const ship = game.commission(port, feeder)
+  ship.due = 20
+  run(5400)
+  expect(ship.voyages).toBeGreaterThanOrEqual(6)
+})
+
+test('each load needs something to carry it, and yard tools need a yard', () => {
+  const { port } = sim()
+  expect(port.needs({ id: 'spreader' })).toContain('stacked loads')
+  expect(port.needs({ id: 'yardSpreader' })).toContain('stacked loads')
+  expect(port.needs({ id: 'tools' })).not.toBeNull()
+  port.levels.trailer = 1
+  expect(port.needs({ id: 'spreader' })).toBeNull()
+  port.levels.spreader = 1
+  expect(port.needs({ id: 'spreader' })).toContain('stacked loads')
+})
+
+test('every port has thirteen lines, each with its own name, and room for the biggest ships in the end', () => {
+  for (const port of new Game().ports) {
+    const { contracts } = port.def
+    expect(contracts, port.def.name).toHaveLength(13)
+    expect(new Set(contracts.map((c) => c.id)).size, port.def.name).toBe(13)
+    expect(new Set(contracts.map((c) => c.line)).size, port.def.name).toBe(13)
+    for (const c of contracts) expect(c.ships.length, c.line).toBeGreaterThan(0)
+    port.levels.dredge = port.maxLevel('dredge')
+    for (const c of contracts) expect(port.blocker(c.id)).not.toBe('Needs dredging')
   }
 })

@@ -19,7 +19,7 @@ import {
   type CargoId, type ChainStage, type Contract, type Design, type GoodsId, type Industry, type Offer, type Port, type Price, type UpgradeId,
   type Vessel, type Works,
 } from './sim/game'
-import { BERTH_X, CLASSES, GATE_X, type ClassId } from './sim/layout'
+import { BERTH_X, CLASSES, GATE_X, deepest, type ClassId } from './sim/layout'
 import { ASKING, MAX_QUEUE, URGENT, type Cause, type Target, type Terminal } from './sim/terminal'
 import { chime, notify, purchase, signed } from './sound'
 import { C } from './style'
@@ -47,11 +47,11 @@ interface Folder {
 const FOLDERS: Record<Tab, Folder[]> = {
   build: [
     { id: 'berths', name: 'Berths', icon: ICONS.berth, sells: ['berth', 'dredge', 'tug'] },
-    { id: 'cranes', name: 'Cranes', icon: ICONS.crane, sells: ['crane', 'craneSpeed'] },
-    { id: 'tractors', name: 'Tractors', icon: ICONS.carrier, sells: ['carrier', 'carrierSpeed'] },
-    { id: 'yard', name: 'Yard', icon: ICONS.yardBlock, sells: ['yardBlock', 'stackHeight', 'yardCrane'] },
-    { id: 'gate', name: 'Gate', icon: ICONS.gate, sells: ['gate'] },
-    { id: 'docks', name: 'Docks', icon: WORKS_ICONS.shipyard, sells: ['gang'], founds: true },
+    { id: 'cranes', name: 'Cranes', icon: ICONS.crane, sells: ['crane', 'craneSpeed', 'spreader'] },
+    { id: 'tractors', name: 'Tractors', icon: ICONS.carrier, sells: ['carrier', 'carrierSpeed', 'trailer', 'dispatch'] },
+    { id: 'yard', name: 'Yard', icon: ICONS.yardBlock, sells: ['yardBlock', 'stackHeight', 'yardCrane', 'yardSpreader'] },
+    { id: 'gate', name: 'Gate', icon: ICONS.gate, sells: ['gate', 'truckSpeed', 'truckLoad'] },
+    { id: 'docks', name: 'Docks', icon: WORKS_ICONS.shipyard, sells: ['gang', 'tools'], founds: true },
   ],
   goods: [{ id: 'goods', name: 'Goods yard', icon: ICONS.cars, sells: GOODS.map(({ id }) => id) }],
   town: [
@@ -118,8 +118,7 @@ const RECORD = [
   ['best', 'Best bonus'], ['earned', 'Earned here'], ['wages', 'Wages a minute'], ['rate', 'Net a minute'],
 ] as const
 // The plate on a contract card is as long as the ship that will call.
-const HULL_LENGTH = { feeder: 72, panamax: 82, neo: 92 }
-const SHIP_SIZES = ['Feeder', 'Panamax', 'Neo-Panamax']
+const HULL_LENGTH: Record<ClassId, number> = { feeder: 72, panamax: 82, neo: 92, mega: 98, malacca: 104, titan: 110 }
 const MAX_PIPS = 8
 // The earning rate beside the cash is measured over this many seconds of play.
 const RATE_SPAN = 120
@@ -159,7 +158,7 @@ function naming(target: Target, port: Port): [string, string] {
         + (kept.length ? `, kept for ${kept.join(' and ')}` : '')]
     }
     case 'site': return [`Berth ${target.berth + 1}`, 'Not built yet']
-    case 'channel': return ['Channel', `Deep enough for ${SHIP_SIZES[Math.min(levels.dredge, SHIP_SIZES.length - 1)]} ships`]
+    case 'channel': return ['Channel', `Deep enough for ${deepest(levels.dredge).name} ships`]
     case 'block': return ['Yard block', `Stacks ${2 + levels.stackHeight} high`]
     case 'plot': return ['Yard block', 'Not opened yet']
     case 'tractors': return ['Yard tractors', plural(1 + levels.carrier, 'tractor')]
@@ -585,7 +584,7 @@ export class UI {
       `<button class="pick" data-do="home" data-arg="${c.id}"><i style="background: ${c.hull}"></i>${short(c)}<small></small></button>`)
     const moves = [berth + 1, berth - 1].filter((to) => to >= 0 && to < BERTH_X.length).map((to) =>
       `<div class="rule"><span>Send a crane to berth ${to + 1}</span><button class="btn" data-do="move" data-arg="${to}"><span class="tag"></span></button></div>`)
-    return page('cranes', this.cardHtml({ id: 'crane', at: berth }) + this.cardHtml({ id: 'craneSpeed' }), 'items')
+    return page('cranes', this.cardHtml({ id: 'crane', at: berth }) + this.cardHtml({ id: 'craneSpeed' }) + this.cardHtml({ id: 'spreader' }), 'items')
       + page('lines', lines.join(''))
       + page('running', `<button class="switch" data-do="first" role="switch"><i></i><b>First call on tractors</b></button>${moves.join('')}`, 'rows')
       + turn
@@ -1864,7 +1863,7 @@ export class UI {
     const cranes = 1 + levels.crane
     switch (`${section}/${folder}`) {
       case 'build/berths': return terminal.diagnosis().act === 'wait' && !terminal.held ? terminal.diagnosis().text
-        : `${1 + levels.berth} of ${BERTH_X.length} berths open, deep enough for ${SHIP_SIZES[Math.min(levels.dredge, SHIP_SIZES.length - 1)]} ships.`
+        : `${1 + levels.berth} of ${BERTH_X.length} berths open, deep enough for ${deepest(levels.dredge).name} ships.`
       case 'build/cranes': return `${plural(cranes, 'quay crane')} unloading ships.`
       case 'build/tractors': return `${plural(1 + levels.carrier, 'tractor')} for ${plural(cranes, 'crane')}.`
       case 'build/yard': return `${plural(port.blocks.length, 'block')}, ${Math.round(terminal.yardFill * 100)}% full.`

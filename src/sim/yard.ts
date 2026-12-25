@@ -6,7 +6,7 @@ import { random } from './random'
 
 export const YARD = {
   rows: 5, rowZ0: -0.72, rowPitch: 0.088,
-  colPitch: 0.192, blockCols: 6, blockGap: 0.2, blocks: 12, x0: -13.01, maxTiers: 4,
+  colPitch: 0.192, blockCols: 6, blockGap: 0.2, blocks: 12, x0: -13.01, maxTiers: 6,
 }
 export const YARD_SIZE = {
   x: (YARD.blockCols - 1) * YARD.colPitch + BOX.l,
@@ -28,6 +28,7 @@ const EXPORT_ROWS = 2
 export type Kind = 'import' | 'export'
 export interface YardBox { color: number; kind: Kind; reserved: boolean; readyAt: number }
 export interface StackRef { col: number; row: number }
+export interface Stored { ref: StackRef; box: YardBox }
 
 export class Yard {
   readonly mesh: THREE.InstancedMesh
@@ -126,29 +127,53 @@ export class Yard {
     return this.stacks[this.at(ref)].length
   }
 
+  // Finds room for so many boxes in one column of the yard, as few lifts apart as may be, and promises it to them.
   // `far` is how long the drive to a column is, and `open` whether a vehicle could pull in beside it now.
-  reserveSlot(kind: Kind, far: (col: number) => number, open: (col: number) => boolean = () => true): StackRef | null {
-    let best: StackRef | null = null
+  reserveSlots(kind: Kind, count: number, far: (col: number) => number, open: (col: number) => boolean = () => true): StackRef[] | null {
+    let best: StackRef[] | null = null
     let bestScore = Infinity
     for (const col of this.cols) {
       if (!open(col)) continue
       const dx = far(col) + this.load(this.blockOf(col)) * 2.5
-      for (let row = 0; row < YARD.rows; row++) {
-        const i = col * YARD.rows + row
-        const stack = this.stacks[i]
-        const h = stack.length + this.incoming[i]
-        if (h >= this.tiers) continue
-        const home = kind === 'export' ? row < EXPORT_ROWS : row >= EXPORT_ROWS
-        const mixed = stack.length > 0 && stack[stack.length - 1].kind !== kind
-        const score = (home ? 0 : 12) + (mixed ? 4 : 0) + h * 1.5 + dx * 0.6 + row * 0.05
-        if (score < bestScore) {
-          bestScore = score
-          best = { col, row }
+      const found: StackRef[] = []
+      let score = dx * 0.6
+      // Row by row, the best stack for what is left to find.
+      const used = new Set<number>()
+      while (found.length < count) {
+        let row = -1
+        let least = Infinity
+        let take = 0
+        for (let r = 0; r < YARD.rows; r++) {
+          const i = col * YARD.rows + r
+          const stack = this.stacks[i]
+          const h = stack.length + this.incoming[i]
+          if (used.has(r) || h >= this.tiers) continue
+          const fits = Math.min(count - found.length, this.tiers - h)
+          const home = kind === 'export' ? r < EXPORT_ROWS : r >= EXPORT_ROWS
+          const mixed = stack.length > 0 && stack[stack.length - 1].kind !== kind
+          const cost = (home ? 0 : 12) + (mixed ? 4 : 0) + h * 1.5 + r * 0.05 + (count - found.length - fits) * 5
+          if (cost < least) {
+            least = cost
+            row = r
+            take = fits
+          }
         }
+        if (row < 0) break
+        used.add(row)
+        score += least
+        for (let k = 0; k < take; k++) found.push({ col, row })
+      }
+      if (found.length === count && score < bestScore) {
+        bestScore = score
+        best = found
       }
     }
-    if (best) this.incoming[this.at(best)]++
+    for (const ref of best ?? []) this.incoming[this.at(ref)]++
     return best
+  }
+
+  reserveSlot(kind: Kind, far: (col: number) => number, open?: (col: number) => boolean): StackRef | null {
+    return this.reserveSlots(kind, 1, far, open)?.[0] ?? null
   }
 
   cancelSlot(ref: StackRef): void {
@@ -163,28 +188,49 @@ export class Yard {
     this.dirty = true
   }
 
-  reserveBox(
-    kind: Kind, far: (col: number) => number, now = Infinity, open: (col: number) => boolean = () => true,
-  ): { ref: StackRef; box: YardBox } | null {
-    let best: { ref: StackRef; box: YardBox } | null = null
+  // Picks out as many boxes of a kind as there are to be had in one column, up to `count`, the easiest to reach
+  // first, and promises them. A column with fewer than were asked for is taken only if it is a good deal nearer.
+  reserveBoxes(
+    kind: Kind, count: number, far: (col: number) => number, now = Infinity, open: (col: number) => boolean = () => true,
+  ): Stored[] | null {
+    let best: Stored[] | null = null
     let bestScore = Infinity
     for (const col of this.cols) {
       if (!open(col)) continue
-      const dx = far(col) + this.load(this.blockOf(col)) * 2.5
-      for (let row = 0; row < YARD.rows; row++) {
-        const stack = this.stacks[col * YARD.rows + row]
-        for (let t = 0; t < stack.length; t++) {
-          const box = stack[t]
-          if (box.kind !== kind || box.reserved || box.readyAt > now) continue
-          const score = (stack.length - 1 - t) * 10 + dx
-          if (score < bestScore) {
-            bestScore = score
-            best = { ref: { col, row }, box }
+      const near = far(col) + this.load(this.blockOf(col)) * 2.5
+      if (near >= bestScore) continue
+      const found: Stored[] = []
+      let dug = 0
+      while (found.length < count) {
+        let least = Infinity
+        let pick: Stored | null = null
+        for (let row = 0; row < YARD.rows; row++) {
+          const stack = this.stacks[col * YARD.rows + row]
+          // Boxes on top that are not themselves being fetched.
+          let above = 0
+          for (let t = stack.length - 1; t >= 0 && above < least; t--) {
+            const box = stack[t]
+            if (count > 1 && found.some((one) => one.box === box)) continue
+            if (box.kind === kind && !box.reserved && box.readyAt <= now) {
+              least = above
+              pick = { ref: { col, row }, box }
+              break
+            }
+            above++
           }
         }
+        if (!pick) break
+        dug += least
+        found.push(pick)
+      }
+      if (!found.length) continue
+      const score = (dug * 10) / found.length + near + (count - found.length) * 6
+      if (score < bestScore) {
+        bestScore = score
+        best = found
       }
     }
-    if (best) best.box.reserved = true
+    for (const { box } of best ?? []) box.reserved = true
     return best
   }
 

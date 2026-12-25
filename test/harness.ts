@@ -40,4 +40,13 @@ export function maxOut(port: Port): void {
   port.contracts = port.def.contracts.slice(0, 6).map((c) => c.id)
 }
 
+// A full quay with the first machines of every kind, before the long ladders of the later ones begin.
+export function firstMachines(port: Port): void {
+  maxOut(port)
+  Object.assign(port.levels, {
+    dredge: Math.min(port.levels.dredge, 2), tug: 3, tools: 0, craneSpeed: 5, spreader: 0, carrierSpeed: 5, trailer: 0,
+    dispatch: 0, stackHeight: 2, yardCrane: 4, yardSpreader: 0, truckSpeed: 0, truckLoad: 0,
+  })
+}
+
 export const onTimeShare = (port: Port) => port.stats.onTime / Math.max(1, port.stats.onTime + port.stats.late)

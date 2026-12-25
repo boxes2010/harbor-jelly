@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BOX, QUAY_TOP, bar, bulb, chip, cyl, fuse, rbox } from '../kit'
+import { BOX, QUAY_TOP, ball, bar, bulb, chip, cyl, fuse, rbox, torus } from '../kit'
 import { GROUND_Y } from '../sim/layout'
 import { C } from '../style'
 
@@ -20,8 +20,10 @@ export interface QuayCraneModel {
 
 const quayCranes = new Map<string, QuayCraneModel>()
 
-function buildQuayCrane(family: number, color: string): QuayCraneModel {
-  const { waterside: WS, landside: LS, leg: SX, girder: GIRDER, top: TOP } = QUAY_CRANE
+function buildQuayCrane(family: number, color: string, rise: number): QuayCraneModel {
+  const { waterside: WS, landside: LS, leg: SX } = QUAY_CRANE
+  const GIRDER = QUAY_CRANE.girder + rise
+  const TOP = QUAY_CRANE.top + rise
   const f = new THREE.Group()
   const sill = QUAY_TOP + 0.056
   const thick = family === 2 ? 0.05 : 0.04
@@ -46,7 +48,7 @@ function buildQuayCrane(family: number, color: string): QuayCraneModel {
 
   // Backreach: the fixed half of the girder, carrying the machinery house.
   for (const sx of [-0.04, 0.04]) {
-    f.add(rbox(0.022, 0.03, 0.64, color, sx, GIRDER, -0.35, 0.007), chip(0.016, 0.03, 0.016, color, sx, 0.803, WS), chip(0.016, 0.03, 0.016, color, sx, 0.803, LS))
+    f.add(rbox(0.022, 0.03, 0.64, color, sx, GIRDER, -0.35, 0.007), chip(0.016, 0.03, 0.016, color, sx, 0.803 + rise, WS), chip(0.016, 0.03, 0.016, color, sx, 0.803 + rise, LS))
   }
   const houseW = family === 2 ? 0.26 : 0.2
   f.add(
@@ -58,19 +60,19 @@ function buildQuayCrane(family: number, color: string): QuayCraneModel {
 
   let apex: THREE.Vector3
   if (family === 0) {
-    apex = new THREE.Vector3(0, 1.13, WS)
+    apex = new THREE.Vector3(0, 1.13 + rise, WS)
     f.add(
       rbox(0.036, apex.y - TOP, 0.036, color, 0, (apex.y + TOP) / 2, WS, 0.008),
-      chip(0.17, 0.02, 0.02, color, 0, 1.06, WS),
+      chip(0.17, 0.02, 0.02, color, 0, 1.06 + rise, WS),
       bulb(0.01, C.lampRed, 0, apex.y + 0.012, WS),
       bar([-SX, sill, WS], [SX, 0.43, WS], 0.01, color),
       bar([SX, sill, WS], [-SX, 0.43, WS], 0.01, color),
       bar([-SX, 0.43, LS], [SX, TOP, LS], 0.01, color),
       bar([SX, 0.43, LS], [-SX, TOP, LS], 0.01, color),
     )
-    for (const sx of [-0.04, 0.04]) f.add(bar([0, apex.y - 0.02, WS], [sx, 0.8, -0.66], 0.005, C.iron, 6))
+    for (const sx of [-0.04, 0.04]) f.add(bar([0, apex.y - 0.02, WS], [sx, 0.8 + rise, -0.66], 0.005, C.iron, 6))
   } else if (family === 1) {
-    apex = new THREE.Vector3(0, 1.16, WS)
+    apex = new THREE.Vector3(0, 1.16 + rise, WS)
     for (const sx of [-1, 1]) {
       f.add(
         bar([sx * 0.19, TOP, WS], [sx * 0.012, apex.y, WS], 0.016, color, 10),
@@ -79,11 +81,11 @@ function buildQuayCrane(family: number, color: string): QuayCraneModel {
     }
     f.add(
       rbox(0.06, 0.04, 0.05, color, 0, apex.y, WS, 0.01),
-      chip(0.2, 0.022, 0.022, color, 0, 0.99, WS),
+      chip(0.2, 0.022, 0.022, color, 0, 0.99 + rise, WS),
       bulb(0.01, C.lampRed, 0, apex.y + 0.03, WS),
     )
   } else {
-    apex = new THREE.Vector3(0, 1.05, WS)
+    apex = new THREE.Vector3(0, 1.05 + rise, WS)
     f.add(
       rbox(0.5, 0.07, 0.06, color, 0, TOP + 0.016, WS, 0.012),
       rbox(0.29, 0.03, 0.03, color, 0, apex.y, WS, 0.008),
@@ -93,7 +95,7 @@ function buildQuayCrane(family: number, color: string): QuayCraneModel {
     for (const sx of [-0.12, 0.12]) {
       f.add(
         rbox(0.03, apex.y - TOP, 0.03, color, sx, (apex.y + TOP) / 2, WS, 0.008),
-        bar([sx, apex.y, WS], [sx * 0.4, 0.8, -0.62], 0.005, C.iron, 6),
+        bar([sx, apex.y, WS], [sx * 0.4, 0.8 + rise, -0.62], 0.005, C.iron, 6),
         bulb(0.009, C.lampRed, sx, apex.y + 0.024, WS),
       )
     }
@@ -119,23 +121,95 @@ function buildQuayCrane(family: number, color: string): QuayCraneModel {
   return { frame: fuse(f), boom: fuse(b), apex, hang: new THREE.Vector3(0, family === 0 ? 0.04 : 0.02, 0.5) }
 }
 
-// A fresh copy of a quay crane's fixed frame and its boom.
-export function quayCrane(family: number, color: string): QuayCraneModel {
-  const key = `${family}|${color}`
-  if (!quayCranes.has(key)) quayCranes.set(key, buildQuayCrane(family, color))
-  const model = quayCranes.get(key)!
-  return { ...model, frame: model.frame.clone(true), boom: model.boom.clone(true) }
+// The crane of a port far ahead of its time, for the fastest drives: a white shell on splayed legs, swept back over
+// the quay, in the berth's own colour where it matters. The last generation wears a ring of lights over the boom.
+function buildSwiftCrane(color: string, rise: number, crowned: boolean): QuayCraneModel {
+  const { waterside: WS, landside: LS, leg: SX } = QUAY_CRANE
+  const GIRDER = QUAY_CRANE.girder + rise
+  const TOP = QUAY_CRANE.top + rise
+  const f = new THREE.Group()
+  const sill = QUAY_TOP + 0.05
+  const knee = TOP - 0.17
+  for (const z of [WS, LS]) {
+    for (const sx of [-1, 1]) {
+      f.add(
+        rbox(0.13, 0.05, 0.056, C.white, sx * SX, sill, z, 0.02),
+        chip(0.09, 0.018, 0.06, C.iron, sx * SX, QUAY_TOP + 0.016, z),
+        bar([sx * SX, sill, z], [sx * (SX - 0.02), knee, z], 0.021, C.white, 14),
+        bar([sx * (SX - 0.02), knee, z], [sx * 0.1, TOP + 0.01, z], 0.021, C.white, 14),
+        ball(0.0215, C.white, sx * (SX - 0.02), knee, z),
+        bar([sx * SX, sill + 0.03, z], [sx * (SX - 0.007), sill + 0.17, z], 0.0225, color, 14),
+        bulb(0.008, C.lampIce, sx * (SX - 0.012), knee - 0.09, z + (z === WS ? 0.022 : -0.022)),
+      )
+    }
+    f.add(rbox(0.24, 0.04, 0.046, C.white, 0, TOP + 0.012, z, 0.016))
+  }
+  for (const sx of [-1, 1]) {
+    f.add(
+      rbox(0.03, 0.042, 0.72, C.white, sx * 0.062, GIRDER + 0.012, -0.35, 0.014),
+      chip(0.032, 0.012, 0.6, color, sx * 0.063, GIRDER + 0.012, -0.36),
+    )
+  }
+  // The nacelle: everything that turns, under one skin.
+  const nacelle = ball(0.09, C.white, 0, TOP + 0.05, LS - 0.05)
+  nacelle.scale.set(1.05, 0.72, 1.75)
+  const band = ball(0.0915, color, 0, TOP + 0.05, LS - 0.05)
+  band.scale.set(1.05, 0.26, 1.75)
+  f.add(nacelle, band, bulb(0.01, C.lampRed, 0, TOP + 0.12, LS - 0.05))
+  const apex = new THREE.Vector3(0, TOP + 0.13, WS)
+  f.add(
+    bar([-0.1, TOP, WS], [0, apex.y, apex.z], 0.013, C.white, 10), bar([0.1, TOP, WS], [0, apex.y, apex.z], 0.013, C.white, 10),
+    ball(0.02, color, apex.x, apex.y, apex.z),
+  )
+  const b = new THREE.Group()
+  b.add(
+    rbox(0.026, 0.036, 0.6, C.white, -0.05, 0.002, 0.31, 0.012), rbox(0.026, 0.036, 0.6, C.white, 0.05, 0.002, 0.31, 0.012),
+    rbox(0.13, 0.044, 0.07, color, 0, 0.002, 0.61, 0.02),
+  )
+  for (const z of [0.12, 0.27, 0.42, 0.55]) for (const sx of [-1, 1]) b.add(bulb(0.007, C.lampIce, sx * 0.064, 0, z))
+  if (crowned) {
+    const ring = torus(0.085, 0.012, C.white, 0, TOP + 0.2, LS - 0.05)
+    ring.rotation.x = Math.PI / 2
+    f.add(ring)
+    for (let k = 0; k < 10; k++) {
+      const turn = (k / 10) * Math.PI * 2
+      f.add(bulb(0.008, C.lampIce, Math.cos(turn) * 0.099, TOP + 0.2, LS - 0.05 + Math.sin(turn) * 0.099))
+    }
+    for (const sx of [-1, 1]) f.add(bar([sx * 0.03, TOP + 0.1, LS - 0.05], [sx * 0.08, TOP + 0.2, LS - 0.05], 0.005, C.white, 6))
+  }
+  return { frame: fuse(f), boom: fuse(b), apex, hang: new THREE.Vector3(0, 0.02, 0.5) }
 }
 
-export const DRIVE_TIERS = 3
+// A fresh copy of a quay crane's fixed frame and its boom, which hangs from its hinge. `tier` is the generation of its
+// drives, and `rise` how much taller than the first cranes it stands.
+export function quayCrane(family: number, color: string, tier = 0, rise = 0): QuayCraneModel {
+  const swift = tier - SWIFT
+  const key = `${swift < 0 ? family : `swift${swift}`}|${color}|${rise}`
+  if (!quayCranes.has(key)) quayCranes.set(key, swift < 0 ? buildQuayCrane(family, color, rise) : buildSwiftCrane(color, rise, swift > 0))
+  const model = quayCranes.get(key)!
+  const boom = model.boom.clone(true)
+  boom.position.set(0, QUAY_CRANE.girder + rise, QUAY_CRANE.hinge)
+  return { ...model, frame: model.frame.clone(true), boom }
+}
+
+// The levels of the crane drives at which a crane changes its looks, and the generation from which it is a new
+// machine altogether.
+export const DRIVES = [2, 4, 7, 10, 15]
+const SWIFT = 4
 const drives = new Map<number, THREE.Group>()
 
 // What better drives add to a quay crane: first a switch house on the portal beam and a cable reel at the
-// foot of a landside leg, then a second switch house and a beacon. They sit clear of the path of the box.
+// foot of a landside leg, then a second switch house and a beacon, then lights down its legs. They sit clear of the
+// path of the box. The machines after that have it all under their skin.
 export function drivePack(tier: number): THREE.Group {
   if (!drives.has(tier)) {
     const g = new THREE.Group()
     const { waterside: WS, landside: LS, leg: SX } = QUAY_CRANE
+    if (tier >= SWIFT) {
+      drives.set(tier, g)
+      return g.clone(true)
+    }
+    if (tier > 2) for (const x of [-SX, SX]) for (const y of [0.26, 0.34, 0.56, 0.64]) g.add(bulb(0.009, C.lampIce, x, y, WS + 0.026))
     for (const x of [0.15, -0.14].slice(0, tier)) {
       g.add(
         rbox(0.085, 0.06, 0.05, C.cream, x, 0.475, WS, 0.01),
@@ -177,13 +251,47 @@ export function spreader(): THREE.Group {
 
 // Yard crane geometry: it straddles the rows of one block and reaches out over the road.
 export const YARD_CRANE = { leg: 0.13, front: -0.676, back: -1.14, reach: -0.5, girder: GROUND_Y + 0.48 }
-export const GANTRY_TIERS = 2
+// The levels of the yard crane drives that bring in a new machine.
+export const GANTRIES = [3, 8, 14]
 
-const gantries = new Map<number, THREE.Group>()
+const gantries = new Map<string, THREE.Group>()
+
+// The later yard cranes: a white shell over the stacks on four slim legs, lit along its beams, and last with a
+// spine of lights on top.
+function buildSwiftGantry(rise: number, crowned: boolean): THREE.Group {
+  const { leg: SX, front, back, reach } = YARD_CRANE
+  const girder = YARD_CRANE.girder + rise
+  const g = new THREE.Group()
+  const length = reach - back + 0.03
+  const middle = (reach + back) / 2
+  for (const z of [front, back]) {
+    for (const sx of [-1, 1]) {
+      g.add(
+        rbox(0.08, 0.034, 0.04, C.white, sx * SX, GROUND_Y + 0.024, z, 0.014),
+        bar([sx * SX, GROUND_Y + 0.03, z], [sx * SX, girder - 0.05, z], 0.014, C.white, 12),
+        bar([sx * SX, girder - 0.05, z], [sx * (SX - 0.03), girder, z], 0.014, C.white, 12),
+        bar([sx * SX, GROUND_Y + 0.05, z], [sx * SX, GROUND_Y + 0.16, z], 0.0152, C.teal, 12),
+      )
+    }
+    g.add(rbox(0.23, 0.024, 0.03, C.white, 0, girder + 0.012, z, 0.01))
+  }
+  for (const sx of [-1, 1]) {
+    g.add(rbox(0.03, 0.036, length, C.white, sx * (SX - 0.02), girder + 0.004, middle, 0.013), chip(0.032, 0.01, length * 0.8, C.teal, sx * (SX - 0.019), girder + 0.004, middle))
+    for (const z of [reach - 0.02, front + 0.06]) g.add(bulb(0.007, C.lampIce, sx * (SX - 0.003), girder - 0.01, z))
+  }
+  if (crowned) {
+    g.add(rbox(0.05, 0.03, length * 0.86, C.white, 0, girder + 0.07, middle, 0.014))
+    for (const z of [reach - 0.05, back + 0.05]) for (const sx of [-1, 1]) g.add(bar([sx * (SX - 0.02), girder + 0.01, z], [0, girder + 0.07, z], 0.007, C.white, 8))
+    for (let k = 0; k < 6; k++) g.add(bulb(0.007, C.lampIce, 0, girder + 0.087, back + 0.09 + (k * (length - 0.18)) / 5))
+  }
+  g.add(bulb(0.009, C.lampAmber, SX - 0.02, girder + 0.03, back))
+  return fuse(g)
+}
 
 // tier 0 runs on rubber tyres with its own engine; tier 1 is the faster rail-mounted crane fed by a cable.
-function buildGantry(tier: number): THREE.Group {
-  const { leg: SX, front, back, reach, girder } = YARD_CRANE
+function buildGantry(tier: number, rise: number): THREE.Group {
+  const { leg: SX, front, back, reach } = YARD_CRANE
+  const girder = YARD_CRANE.girder + rise
   const g = new THREE.Group()
   const accent = tier ? C.teal : C.amber
   const thick = tier ? 0.03 : 0.024
@@ -192,7 +300,7 @@ function buildGantry(tier: number): THREE.Group {
   for (const z of [front, back]) {
     g.add(rbox(0.31, 0.018, 0.018, C.white, 0, GROUND_Y + 0.05, z, 0.005))
     for (const sx of [-SX, SX]) {
-      g.add(rbox(thick, 0.44, thick, C.white, sx, GROUND_Y + 0.26, z, 0.006))
+      g.add(rbox(thick, 0.44 + rise, thick, C.white, sx, GROUND_Y + 0.26 + rise / 2, z, 0.006))
       if (tier) {
         g.add(rbox(0.07, 0.026, 0.03, C.iron, sx, GROUND_Y + 0.02, z, 0.006))
       } else {
@@ -236,7 +344,8 @@ function buildGantry(tier: number): THREE.Group {
   return fuse(g)
 }
 
-export function gantryFrame(tier: number): THREE.Group {
-  if (!gantries.has(tier)) gantries.set(tier, buildGantry(tier))
-  return gantries.get(tier)!.clone(true)
+export function gantryFrame(tier: number, rise = 0): THREE.Group {
+  const key = `${tier}|${rise}`
+  if (!gantries.has(key)) gantries.set(key, tier < 2 ? buildGantry(tier, rise) : buildSwiftGantry(rise, tier > 2))
+  return gantries.get(key)!.clone(true)
 }
