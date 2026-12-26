@@ -389,7 +389,9 @@ is not the whole of it: read the `gpu` figure too.
 - Taking a model out of the scene frees nothing: the renderer holds on to it. Let go of it with `discard()` in `kit.ts`.
 - The water looks through itself once (no transmission) and the net of light is a small baked texture. The far shore's town is drawn
   only when the view reaches it.
-- Sharpness follows the machine (`src/sharpness.ts`): 1, 3/4 or 1/2, judged over four seconds and remembered. There is no setting for it.
+- Sharpness follows the machine (`src/sharpness.ts`): 1, 0.8 or 0.65, lowered after three slow spells of four seconds and tried again within a
+  minute, and remembered. There is no setting for it. It once went down to 1/2 and stayed there, which looked hazy close up. When the game
+  gets much lighter or heavier give `KEPT` a new name, or players keep what was judged before.
 - Ropes and wires are one stretched unit cylinder (`strand`). Never build geometry, a material or an `Intl.NumberFormat` in a frame.
 
 ## Visual style (mandatory)
