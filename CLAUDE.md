@@ -304,6 +304,8 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   The clouds and the weather keep to the game's time, so they race when it does; fireworks and the lighthouse only go some way
   with it (`hurry`), or they would flash.
   A storm is the one kind of weather the game itself causes. The moods of the day are `MOODS` in `src/style.ts`.
+  The far land is tied to the port (`Sky.follow`): it grows and shrinks with it as the view goes in and out, with its feet on the back
+  edge of the quay, and goes along as the view is dragged, each row at a pace of its own. Only the sky and what hangs in it stay put.
   `src/horizon.ts` holds the far land behind every look and `src/models/heavens.ts` the sun, moon, clouds, stars and fireworks: all
   solid toys, lit like the rest, which `hang()` turns to face the viewer. A firework is one `Shell` with a clock of its own that
   climbs, opens, droops and fades as a whole, keeping clear of the moon.

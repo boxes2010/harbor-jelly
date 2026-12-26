@@ -87,13 +87,15 @@ const SHELLS = 4
 const BACK = 150
 // The height of the port the close view shows, which the horizon cut-outs are drawn against.
 const CLOSE_VIEW = 1.95
-// How far above the middle of that view the back edge of the quay lies.
-const BACK_EDGE = 0.456
+// The back edge of the quay lies further off than the middle of the picture, so more fits in there: this much, whatever the view.
+const BEYOND = 0.2165
 // How far to either side the shadow map reaches in the close views. With the whole port shown it takes in all of it.
 const NEAR_SHADOW = 11
 
 // How far back each thing in the sky hangs, in strip heights. The land comes first.
 const DEPTH = { cloud: 0.62, burst: 0.8, sun: 0.86, halo: 0.95, stars: 1 }
+// How fast a row of the land goes by, as a share of the port's own speed, by how much air lies before it.
+const paceOf = (depth: number): number => Math.max(0.16, 0.66 - depth * 1.25)
 // The camera looks down on the port by this much, and so on the land behind it.
 const TILT = THREE.MathUtils.degToRad(24)
 // How high on the strip the land has its feet.
@@ -336,10 +338,17 @@ export class Sky {
     let land = this.lands.get(key)
     if (!land) {
       land = new THREE.Group()
-      for (const part of bake(make(), 2)) {
-        const mesh = new THREE.Mesh(part, this.clay)
-        mesh.layers.set(AIR)
-        land.add(mesh)
+      // Each row of it goes by at a pace of its own.
+      for (const row of make().children) {
+        const { depth = 0, pace = paceOf(depth) } = row.userData.air as { depth?: number; pace?: number }
+        const layer = new THREE.Group()
+        layer.userData.pace = pace
+        for (const part of bake(row, 3)) {
+          const mesh = new THREE.Mesh(part, this.clay)
+          mesh.layers.set(AIR)
+          layer.add(mesh)
+        }
+        land.add(layer)
       }
       land.rotation.x = TILT
       this.lands.set(key, land)
@@ -354,6 +363,24 @@ export class Sky {
       if (but.includes(key)) continue
       discard(land)
       this.lands.delete(key)
+    }
+  }
+
+  // Keeps the land where it belongs behind the port. It is drawn for the close view, and grows and shrinks with the port as the
+  // view goes in and out, so that its feet stay on the back edge of the quay. As the view goes along the quay each row of it
+  // goes along too, the slower the further off it lies, and as the view draws off to the whole port the far rows shrink the least,
+  // as hills do. Called again once the camera has moved, or it would trail a frame behind.
+  private behind: THREE.Group | null = null
+  follow(view: { x: number; tall: number }): void {
+    const land = this.behind
+    if (!land) return
+    const scale = (CLOSE_VIEW + BEYOND) / (view.tall + BEYOND)
+    land.position.y = SHORE * scale
+    for (const row of land.children) {
+      const pace: number = row.userData.pace
+      const size = scale < 1 ? scale ** Math.min(1, 0.27 + pace * 1.1) : scale
+      row.scale.setScalar(size)
+      row.position.x = (0.1 - (view.x * pace) / (CLOSE_VIEW + BEYOND)) * size
     }
   }
 
@@ -397,16 +424,12 @@ export class Sky {
     cloud.lerp(dark.multiplyScalar(0.82), w.gloom * 0.7)
     this.hazeTone.value.copy(horizon)
     this.distance.value = (1 - 0.75 * w.mist) * (1 - 0.3 * w.cover ** 3) * (1 - 0.3 * w.gloom)
-    // The horizon is drawn for the close view and shrinks with the port when the whole of it is shown.
-    // It keeps its feet on the back edge of the quay.
-    const scale = Math.min(1.3, Math.max(0.85, CLOSE_VIEW / view.tall))
-    const foot = BACK_EDGE / view.tall - (BACK_EDGE / CLOSE_VIEW) * scale
     // The sky itself stays where it is on the screen when the view looks up or down.
     const lift = -view.shift
     const shown = own ? this.landOf(own.art, own.art.sky.land) : this.landOf(look, HORIZONS[look])
     for (const land of this.lands.values()) land.visible = land === shown
-    shown.scale.setScalar(scale)
-    shown.position.set((0.1 - view.x * 0.03) * scale, foot + SHORE * scale, 0)
+    this.behind = shown
+    this.follow(view)
     this.haze.value = 0.06 + 0.05 * w.cover
     this.mist.value = w.mist
 

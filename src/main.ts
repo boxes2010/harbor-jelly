@@ -639,6 +639,7 @@ function approach(share: number): void {
   moving = held !== null || Math.abs(to.x - cam.x) > cam.tall * 0.002 || Math.abs(to.tall / cam.tall - 1) > 0.002
   for (const key of ['x', 'tall', 'shift'] as const) cam[key] += (to[key] - cam[key]) * share
   aim()
+  sky.follow(cam)
 }
 approach(1)
 

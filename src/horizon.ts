@@ -9,7 +9,8 @@ import { BAY, C } from './style'
 // known by, all solid. One unit is the height of the strip. It is seen from the camera's own height, so what stands
 // further back stands higher on the screen, and only what rises above about 0.23 there clears the port in front.
 //
-// Every model says how much air lies before it (`userData.air`): the further, the more of the sky's colour it takes.
+// What a harbour's land is made of is a few rows, one behind the other, and each says how much air lies before it (`userData.air`):
+// the further, the more of the sky's colour it takes and the slower it goes by. Whatever stands on a hill belongs in the hill's row.
 
 // How far the land runs to either side: past the edges of a very wide screen with the whole port shown.
 export const LAND = 12
@@ -20,8 +21,8 @@ const at = <T extends THREE.Object3D>(object: T, x: number, y: number, z: number
   object.position.set(x, y, z)
   return object
 }
-const far = <T extends THREE.Object3D>(object: T, depth: number): T => {
-  object.userData.air = { depth }
+const far = <T extends THREE.Object3D>(object: T, depth: number, pace?: number): T => {
+  object.userData.air = { depth, pace }
   return object
 }
 const pick = <T,>(chance: Chance, list: readonly T[]): T => list[Math.floor(chance() * list.length)]
@@ -277,7 +278,7 @@ export const HORIZONS: Record<Look, () => THREE.Group> = {
     const g = new THREE.Group()
     const cone = peak(0.62, 0.26, 1.7, C.mackerel, 0.62)
     cone.scale.z = 0.22
-    const fuji = far(at(cone, 0.1, -0.13, -0.32), 0.22)
+    const fuji = far(at(cone, 0.1, -0.13, -0.32), 0.22, 0.1)
     const slopes = range(chance, -0.18, 0.025, 0.06, [0.15, 0.28], [C.weed, C.leaf, C.moss], 0.18)
     const near = range(chance, -0.08, 0.02, 0.04, [0.13, 0.24], [C.leaf, C.grass, C.leafLight], 0.07)
     grove(chance, slopes.hills, ['pine', 'round'], 0.028, 16, slopes.group)
