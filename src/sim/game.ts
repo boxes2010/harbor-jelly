@@ -1112,6 +1112,7 @@ export class Port {
       else worker.post = null
     }
     if (!this.mustered) {
+      if (!this.owned) return
       this.mustered = true
       for (const post of open) this.workers.push({ ...hand(this.serial++), post })
       return
@@ -1497,8 +1498,9 @@ export class Port {
     if (data.yards) this.yards = BERTH_X.map((_, berth) => data.yards![berth] ?? 'boxes')
     if (data.gangs) this.gangs = BERTH_X.map((_, berth) => data.gangs![berth] ?? 0)
     // A save from before the port had people by name: its machines get ordinary hands, and the crews it had
-    // waiting become applicants.
-    this.mustered = data.workers !== undefined
+    // waiting become applicants. A port where no box has ever moved may have been saved with nobody in it, before it
+    // was the player's, so whatever post is empty there gets an ordinary hand as well.
+    this.mustered = data.workers !== undefined && !!data.stats?.boxes
     if (data.serial) this.serial = data.serial
     if (data.crews !== undefined) {
       this.applicants = Array.from({ length: Math.min(CREW_POOL, data.crews) }, () => applicant(this.serial++))

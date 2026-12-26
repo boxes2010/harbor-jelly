@@ -8,7 +8,7 @@ import { random, reseed } from '../src/sim/random'
 import { WARE_SHARE, market, wareOf, type WareId } from '../src/sim/wares'
 import * as THREE from 'three/webgpu'
 import { BERTH_X } from '../src/sim/layout'
-import { ROOM_TO_GROW, URGENT } from '../src/sim/terminal'
+import { ROOM_TO_GROW, Terminal, URGENT } from '../src/sim/terminal'
 import type { Ship } from '../src/sim/ship'
 import { blockCenter } from '../src/sim/yard'
 import { firstMachines, maxOut, onTimeShare, sim } from './harness'
@@ -1618,4 +1618,65 @@ test('time away never pays more than a full quay could have earned', () => {
   const then = port.money
   game.absence(3600)
   expect((port.money - then) / (5 * 3600)).toBeGreaterThan(0.4)
+})
+
+// A port not yet the player's is saved with nobody in it. It was once taken for one whose people had all left, so it
+// opened without a soul to work it, and whoever was hired for a new crane was paid for nothing.
+const reopened = (prepare: (game: Game) => void): Game => {
+  const before = new Game()
+  prepare(before)
+  before.save()
+  return Game.load()
+}
+const works = (game: Game, port: Port) => {
+  game.persist = false
+  const terminal = new Terminal(game, port, { height: () => 0, disturb: () => {} } as never)
+  expect(port.vacancies()).toEqual([])
+  for (let t = 0; t < 300; t += 0.05) {
+    game.tick(0.05)
+    terminal.update(0.05)
+  }
+  expect(port.stats.boxes).toBeGreaterThan(10)
+}
+
+test('every harbour a player can start from has its people, even if the game was closed before the choice', () => {
+  for (const { id } of PORTS.filter((def) => def.start)) {
+    const game = reopened(() => {})
+    const port = game.ports.find(({ def }) => def.id === id)!
+    expect(game.begin(port)).toBe(true)
+    works(game, port)
+  }
+})
+
+test('a port bought after the game was closed has its people', () => {
+  for (const { id } of PORTS.slice(1)) {
+    const game = reopened((first) => (first.begun = true))
+    game.company = 1e12
+    const port = game.ports.find(({ def }) => def.id === id)!
+    expect(game.expand(port)).toBe(port)
+    works(game, port)
+  }
+})
+
+test('a port that was opened with nobody in it gets its people the next time the game is opened', () => {
+  for (const hired of [0, 1]) {
+    const game = reopened((first) => {
+      first.begun = true
+      const port = first.ports[1]
+      port.owned = port.mustered = true
+      if (hired) port.hire(port.applicants[0].id)
+    })
+    expect(game.ports[1].workers.length).toBe(5)
+    works(game, game.ports[1])
+  }
+})
+
+test('someone let go stays gone when the game is opened again', () => {
+  const game = reopened((first) => {
+    const port = first.ports[0]
+    port.settle()
+    port.stats.boxes = 40
+    port.dismiss(port.workers[1].id)
+  })
+  expect(game.ports[0].workers.length).toBe(4)
 })

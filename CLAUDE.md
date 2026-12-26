@@ -118,6 +118,9 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   nobody on it finishes what it has in hand and takes no more. Someone new comes asking for work every few
   minutes (`Port.applicants`); buying a machine takes on the applicant best at its trade, so a player who never
   opens the Crew tab still grows, and one who does can hire for skill, promote, set pay and move people.
+- A port gets its first five hands when it opens (`Port.mustered`, `restaff`), not before. Every port is in the save, owned or not, so
+  one with nobody in it that has never moved a box is one that has not opened yet. It was once taken for staffed: ports picked or
+  bought after the game had been closed opened dead. Test anything about a new port after a save and a load too.
 - Ordinary hands on fair pay are the baseline every other number is balanced for. Better crews are worth their
   pay only in a port asked for more ships than ordinary hands can turn round; a test holds that.
 - Running a port costs money: everyone on the payroll is paid each minute (`WAGE`), working or not.
