@@ -1,6 +1,5 @@
 import { C } from '../style'
 import type { Game, Port } from './game'
-import type { Terminal } from './terminal'
 import { random } from './random'
 import type { Call } from './ship'
 
@@ -20,10 +19,10 @@ export interface PortEvent {
   deadline: number
 }
 
-// A port the player runs, with the terminal that simulates it.
+// The port the player is at, and who takes in a ship sent there. By the time they answer, the player may have gone on to another.
 export interface Site {
   port: Port
-  terminal: Terminal
+  terminal: { enqueue: (call: Call) => void }
 }
 
 const FIRST = [480, 720]

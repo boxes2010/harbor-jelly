@@ -242,7 +242,18 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   down as well as along, and zoomed about the point under the pointer from the whole port to one worker (`ZOOM`, `REACH` and `slide` in
   `main.ts`). Nothing may pull it back or widen it by itself. While the
   panel is open it starts from where the open folder wants it (`UI.look`, `goal`), and can be moved from there. Sizes and counts come from those constants; do not hard-code positions.
-- Every owned port is simulated all the time; `src/main.ts` keeps one `World` per port and shows one of them.
+- Only the port on screen is simulated (`World.terminal` in `src/main.ts`). Every other owned port is a `Quiet` (`src/sim/quiet.ts`): numbers
+  alone, no positions and no models, so that fifty ports cost what one does. The user decided this. It earns by the averages of
+  `src/sim/outlook.ts`, which works out from a port's levels, lines and hands how many ships lie at its berths, how long they stay, how many wait
+  and what it all pays, in a fraction of a millisecond. Its constants (`FIT`) were fitted to 142 ports of every size run without a window:
+  half come within 6% of what the port really takes, four in five within 20%, with no lean either way. Ports on the edge of having too many
+  ships are the worst. After a change to how fast cranes, tractors, the yard or the gate work, fit them again; `test/quiet.test.ts` compares three ports.
+- A port opens on one of four likely pictures (`Quiet.picture`), built by calculation from the same outlook and a seed, never captured from a
+  running port. For one round of ships after it is left, a port keeps a list of who lies where and how long they have to go (`Quiet.follow`), and
+  opens on that instead. `Terminal.leave` and the `scene` given to its constructor are the way out and in; `rehearse` gets the machines moving behind the sheet with
+  nobody paid, so that opening a port is never worth anything. Rush jobs, the player's own ships, hulls on the slip and ships off the
+  timetable are settled one by one in `Quiet`, not by averages. Events and typhoon warnings only come up at the port on screen. Anything new that a
+  port can earn or lose has to be put in `outlook.ts` as well, or it stops when the player looks away.
   `PORTS` in `game.ts` lists the ports, their lines, their rules and their scenery look (`harbor.ts`).
   The hour of the day is the simulation's (`src/sim/clock.ts`): trucks keep to it.
 - Chance in the simulation comes only from `src/sim/random.ts`, never `Math.random`, so a seeded run repeats exactly.
@@ -377,7 +388,9 @@ is not the whole of it: read the `gpu` figure too.
 - Layers: 0 solid things, `AIR` things with no body, `STAND_IN` as above, `SMALL` small things that throw no shadow and that contact shading
   skips. A new camera or raycaster has to be told which of them it sees.
 - `draw()` in `main.ts` works out where everything stands once a frame. Shadows and contact shading take turns and are kept for `STALE`
-  milliseconds; while the view moves the last shading is slid along with it (`slid`), and is left off wherever something else stood when it was made (`apart`). When time races shadows are drawn every time. Ports out of sight are simulated but are not in the scene, and `hush()` spares them what is only for the eye.
+  milliseconds; while the view moves the last shading is slid along with it (`slid`), and is left off wherever something else stood when it was made (`apart`). When time races shadows are drawn every time, and `still()` leaves out what is only for the eye.
+- Measured with ten finished ports, Málaga on screen: the page took 64% of a core and 660 MB with every port simulated, and takes 55% and 410 MB
+  now. 49 resting ports take 0.4% of a core between them. Whatever a `Terminal` makes for itself has to go in `Terminal.dispose`.
 - Only the port on screen and the last one visited have their scenery up (`DRESSED`, `dress()` and `strip()` in `main.ts`); `World.harbor`
   is null for the others, and Málaga's town comes down with it (`City.leave`). Nothing the simulation needs may live there. The country
   round a port is kept a little longer (`REMEMBERED`). Going back takes up to a second or so, and the sheet that slides across waits for it.

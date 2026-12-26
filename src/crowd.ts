@@ -65,6 +65,12 @@ class Batch {
     if (changed) mesh.userData.version = (mesh.userData.version ?? 0) + 1
   }
 
+  dispose(): void {
+    this.mesh?.removeFromParent()
+    this.mesh?.dispose()
+    this.mesh = null
+  }
+
   // Takes in a shape that has not been seen before, if there is still room for it.
   private know(geometry: THREE.BufferGeometry): boolean {
     if (this.shapes.has(geometry)) return true
@@ -117,6 +123,10 @@ export class Crowd {
     for (const batch of batches) batch.begin()
     for (const child of this.root.children) this.collect(child, x - half - REACH, x + half + REACH)
     for (const batch of batches) batch.end()
+  }
+
+  dispose(): void {
+    for (const batch of [this.solid, this.slight, this.crates]) batch.dispose()
   }
 
   private collect(object: THREE.Object3D, from: number, to: number): void {

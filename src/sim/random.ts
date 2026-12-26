@@ -13,3 +13,15 @@ export function random(): number {
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
+
+// A source of chance of its own, for what has to come out the same whenever it is asked and must not shift the simulation's rolls.
+export function seeded(seed: number): () => number {
+  let own = seed >>> 0
+  return () => {
+    own = (own + 0x6d2b79f5) >>> 0
+    let t = own
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}

@@ -92,6 +92,11 @@ export const STEP = { crane: 0.15, tractor: 0.15, yard: 0.2, tug: 0.25, truck: 0
 const ladder = (first: number, step: number, turn: number, later: number, on: number) =>
   (n: number) => (n < turn ? first * step ** n : later * on ** (n - turn))
 export const CRANES_PER_BERTH = 3
+// How many ships wait offshore at most, and the seconds a booth takes over a lorry.
+export const MAX_QUEUE = 5
+export const GATE_INTERVAL = 12
+// Seconds between paydays.
+export const PAYDAY = 60
 export const GANGS_PER_YARD = 4
 // A crane keeps about this many tractors busy; more would only stand idle on the payroll.
 const TRACTORS_PER_CRANE = 3
@@ -1894,6 +1899,20 @@ export class Game {
     return Math.round(port.fee * FREIGHT * FITS[vessel.fit].freight * haul)
   }
 
+  // Sends one of the player's own ships off again with what she has taken on, and has the voyage paid for. Returns what it cost.
+  putToSea(vessel: Vessel, port: Port, loaded: number): number {
+    const cost = this.voyageCost(vessel)
+    this.earn(-cost, port)
+    vessel.earned -= cost
+    vessel.voyages++
+    // Overseas she fills up again for the way back; between two of the player's ports she lands what she took on.
+    vessel.aboard = vessel.away === null ? this.capacity(vessel) : loaded
+    vessel.at = vessel.away !== null && port.def.id === vessel.home ? vessel.away : vessel.home
+    vessel.due = this.time + this.seaTime(vessel)
+    vessel.calling = false
+    return cost
+  }
+
   // What it costs to send her to sea: crew for the days away, and fuel for the miles.
   voyageCost(vessel: Vessel): number {
     const engine = ENGINES[vessel.engine]
@@ -1953,6 +1972,15 @@ export class Game {
     port.money -= amount
     port.stats.wages += amount
     return amount
+  }
+
+  // Pays the wages, and takes in what a yard is paid for being kept ready, as long as the port can be relied on. Says how much.
+  payday(port: Port): { wages: number; retainers: { berth: number; amount: number }[] } {
+    const wages = this.payWages(port)
+    const retainers = port.works.map((berth) => ({ berth, amount: WORKS[port.yards[berth] as Works].retainer }))
+      .filter(({ amount }) => amount && port.reliability >= RETAINER_FLOOR)
+    for (const { amount } of retainers) this.earn(amount, port)
+    return { wages, retainers }
   }
 
   // Money taken in at a port. The company has its cut of it; a cost (a fine, a voyage) falls on the port alone.

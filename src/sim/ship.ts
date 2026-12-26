@@ -85,6 +85,10 @@ class Form {
   private nameplate = document.createElement('canvas')
   private nameTexture: THREE.CanvasTexture
 
+  dispose(): void {
+    this.nameTexture.dispose()
+  }
+
   // A size class of container ship, or with `vessel` one of the craft that come for other work.
   constructor(readonly spec: Size, private vessel: VesselId | null = null) {
     const g = this.group
@@ -229,6 +233,11 @@ export class Ship {
     return this.stage === 'away' ? null : this.form.group
   }
 
+  // Lets go of the names painted on her sides. The rest goes with the scene (`discard`).
+  dispose(): void {
+    for (const form of [...Object.values(this.forms), ...this.crafts.values()]) form.dispose()
+  }
+
   // Where smoke leaves the funnel while the ship is manoeuvring. At sea speed it is left behind unseen.
   get exhaust(): THREE.Vector3 | null {
     const manoeuvring = this.stage !== 'away' && this.stage !== 'work' && this.pace < 0.9
@@ -361,6 +370,37 @@ export class Ship {
       this.group.add(form.group)
     }
     return form
+  }
+
+  // The share of her boxes that have been landed or taken on.
+  get share(): number {
+    return (this.unloaded + this.loaded) / Math.max(1, this.unloaded + this.importsLeft + this.loadTarget)
+  }
+
+  // Puts her at the quay with this much of the work on her done, as a port is opened in the middle of things.
+  moor(call: Call, done: number): void {
+    this.dispatch(call)
+    this.pose = { x: this.berthX, z: this.berthZ }
+    this.stage = 'work'
+    if (call.work) {
+      this.progress = done * call.work.need
+      if (call.work.built) this.stagesPaid = Math.min(3, Math.floor(done * 4))
+      if (call.work.built || call.work.yard === 'repair') this.raise = this.lifted = LIFT.up
+    }
+    let moves = Math.round(done * (this.importsLeft + this.loadTarget))
+    const { liveries } = CARGO[call.cargo]
+    while (moves > 0 && this.importsLeft) {
+      moves--
+      this.takeImports(this.nextUnload(0, 1, () => true)!, 1)
+    }
+    while (moves > 0 && this.loaded < this.loadTarget) {
+      const col = this.nextLoad(0, 1, () => true)
+      if (col === null) break
+      moves--
+      this.pendingLoads++
+      this.placeExports(col, [this.paint(liveries)])
+    }
+    this.place(0)
   }
 
   // Lays a keel: she starts on the slip at her berth, with nothing of her built yet.

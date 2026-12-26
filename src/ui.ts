@@ -15,13 +15,14 @@ import { DROPS, HEFTY, WARES, WARES_AT_ONCE, WARE_SHARE, market, wareOf, type Ri
 import { GOODS_X } from './models/goods'
 import type { Events } from './sim/events'
 import {
+  MAX_QUEUE,
   CARGO, COMPANY_SHARE, CREW_POOL, ENGINES, FITS, GOODS, Game, HOLDS, HULL_PAINTS, PACE, RESALE, SAILINGS, SPEEDS, STAMPS_PER_PERMIT, STREAK, TOWN_RANKS, TRAIN_TIME,
   WORKS, upgradeOf as upgrade,
   type CargoId, type ChainStage, type Contract, type Design, type GoodsId, type Industry, type Offer, type Port, type Price, type UpgradeId,
   type Vessel, type Works,
 } from './sim/game'
 import { BERTH_X, CLASSES, GATE_X, deepest, type ClassId } from './sim/layout'
-import { ASKING, MAX_QUEUE, URGENT, type Cause, type Target, type Terminal } from './sim/terminal'
+import { ASKING, URGENT, type Cause, type Target, type Terminal } from './sim/terminal'
 import { chime, notify, purchase, signed } from './sound'
 import { C } from './style'
 import { city } from './city'
@@ -202,6 +203,8 @@ export interface UIOptions {
 // What the interface needs from the world outside it.
 export interface UIHooks {
   // The running terminal of a port, or null for a port not bought yet.
+  // Ships offshore at a port that is out of sight.
+  waiting: (port: Port) => number
   terminal: (port: Port) => Terminal | null
   // Put another owned port on screen.
   travel: (index: number) => void
@@ -1706,7 +1709,7 @@ export class UI {
       button.classList.toggle('on', other === port)
       button.hidden = !other.owned
       // A port out of sight flags trouble: a queue offshore, or a decision waiting there.
-      const waiting = this.hooks.terminal(other)?.waiting ?? 0
+      const waiting = this.hooks.waiting(other)
       button.classList.toggle('alarm', other !== port && (waiting >= 3 || this.events.current?.port === other))
     })
 

@@ -4,11 +4,12 @@ import { DRIVES, GANTRIES } from '../models/cranes'
 import { BOOTHS, RIGS, TRACTORS, barrier, booth, docker, signalMast } from '../models/vehicles'
 import { C } from '../style'
 import type { Water } from '../water'
+import { callOf, workCall, type Scene } from './quiet'
 import { BoxPool } from './boxes'
 import { Crane, type CraneTask, type Pick } from './crane'
 import { pace, type Worker } from './crew'
 import { Dredger } from './dredger'
-import { CARGO, GOODS, PACE, RETAINER_FLOOR, STAGE_PAY, STEP, TOWN, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type GoodsId, type TownId, type UpgradeId } from './game'
+import { CARGO, GATE_INTERVAL, GOODS, MAX_QUEUE, PACE, PAYDAY, STAGE_PAY, STEP, TOWN, WORKS, type CargoId, type ChainStage, type Job, type Works, type Contract, type Game, type Offer, type Port, type GoodsId, type TownId, type UpgradeId } from './game'
 import { Gantry, type Lift } from './gantry'
 import { blueprint, outline, pulse } from './ghost'
 import { DROPS, HEFTY, wareIn } from './wares'
@@ -27,7 +28,6 @@ import { BAY_PITCH, Carrier, Truck, tour, type Spot, type Vehicle } from './vehi
 import { YARD, Yard, YARD_SIZE, type StackRef, type Stored } from './yard'
 import { random } from './random'
 
-export const MAX_QUEUE = 5
 // Ships with no contract ask for a berth now and then. A request stands for a while, then goes elsewhere.
 export const ASKING = { gap: [150, 300], stands: 150, most: 2 }
 // What a ship off the timetable pays over the port's going rate, and what share of that comes as her bonus.
@@ -54,7 +54,6 @@ const ERRANDS: Record<CargoId, string[]> = {
   food: ['flowers for a wedding', 'ice cream for a heatwave', 'lobsters for a banquet', 'strawberries for the tennis'],
   machines: ['pumps for a flooded town', 'a big wheel for the harbour fair', 'a mirror for a new telescope', 'generators for a hospital'],
 }
-const GATE_INTERVAL = 12
 // The road to the far end of the yard is long: a lane keeps this many trucks on it at once.
 const TRUCKS_PER_LANE = 5
 const DIG_TIME = 1.5
@@ -106,8 +105,6 @@ const BUSY_FADE = 240
 const PACE_FADE = 600
 // Berth-seconds a box, assumed until enough boxes have been moved to measure it.
 const UNKNOWN_PACE = 10
-// Seconds between paydays.
-const PAYDAY = 60
 // Where crews wait outside the terminal office.
 const CREW_ROOM = { x: 3.27, z: -0.98, pitch: 0.05 }
 const CRANE_COLORS = [C.signalRed, C.signalBlue, C.signalYellow, C.teal]
@@ -252,6 +249,8 @@ export class Terminal {
   private truckSerial = 0
   private exportsInbound = 0
   private live = false
+  // Being got ready behind the loading screen.
+  private opening = false
   private pops: { object: THREE.Object3D; t: number; base: number }[] = []
   private wanted: Offer | null = null
   private marked: Target | null = null
@@ -266,7 +265,8 @@ export class Terminal {
   private spot: THREE.Vector3 | null = null
   private rims: THREE.Mesh[] = []
 
-  constructor(private game: Game, readonly port: Port, private water: Water) {
+  // With a `scene` the port opens in the middle of things, and else with nobody in.
+  constructor(private game: Game, readonly port: Port, private water: Water, scene?: Scene) {
     this.ships = BERTH_X.map((x) => new Ship(x, water, (liveries) => port.paint(liveries, random)))
     for (const ship of this.ships) this.group.add(ship.group)
     // Trucks drive on into the hill, so they are cut off at the mouth of the tunnel.
@@ -284,7 +284,7 @@ export class Terminal {
     this.luck = (game.ports.indexOf(port) + 1) * 7919
     this.nextAsk = ASKING.gap[1]
     // A rush job the game was closed on starts over, with her whole time to run.
-    if (port.urgent) this.queue.push({ ...port.urgent, arrivedAt: game.time })
+    if (port.urgent && !scene) this.queue.push({ ...port.urgent, arrivedAt: game.time })
     const rules = port.def.rules
     if (rules?.typhoon) {
       const [least, most] = rules.typhoon.every
@@ -299,12 +299,57 @@ export class Terminal {
       this.group.add(this.tidePole.group)
     }
     this.configure()
-    this.yard.seed(port.yardImports, port.yardExports, this.anyBox)
+    this.yard.seed(scene?.imports ?? port.yardImports, scene?.exports ?? port.yardExports, this.anyBox)
+    if (scene) this.take(scene)
     this.live = true
+  }
+
+  private take({ ships, queue, due }: Scene): void {
+    this.queue.push(...queue)
+    for (const [line, at] of due) this.nextCall.set(line, at)
+    for (const { berth, call, done } of ships) {
+      this.ships[berth].moor(call, done)
+      if (call.work) this.nextJob.set(berth, call.work.built ? Infinity : this.game.time + 60)
+    }
+    // A hull for the player's own fleet lies where she was left.
+    for (const berth of Object.keys(this.port.keels)) this.nextJob.set(Number(berth), this.game.time)
+  }
+
+  // How things stand, for a port that is about to be left. Whoever has let go of the quay is as good as gone.
+  leave(): Scene {
+    this.snapshot()
+    return {
+      ships: this.ships.flatMap((ship, berth) => {
+        if (!ship.call || ship.call.work?.own || ship.stage === 'away' || ship.stage === 'cast' || ship.stage === 'depart') return []
+        return [{ berth, call: ship.call, done: ship.call.work ? ship.done : ship.share }]
+      }),
+      queue: [...this.queue], due: [...this.nextCall], imports: this.port.yardImports, exports: this.port.yardExports,
+    }
+  }
+
+  dispose(): void {
+    for (const ship of this.ships) ship.dispose()
+    discard(this.group)
+  }
+
+  // Lets the port find its feet before anyone sees it: tractors spread out, lorries come in, cranes get a box on the hook. The clock stands
+  // still meanwhile, nobody is paid and no ship moves, so that opening a port is never worth anything.
+  rehearse(seconds: number): void {
+    const kept = this.hasty
+    const { trucks } = this.port.stats
+    this.opening = this.hasty = true
+    for (let t = 0; t < seconds; t += 0.05) this.update(0.05)
+    this.opening = false
+    this.hasty = kept
+    this.port.stats.trucks = trucks
   }
 
   get waiting(): number {
     return this.queue.length
+  }
+  // Container berths with a ship at them, or on her way in or out.
+  get occupied(): number {
+    return this.port.quays.filter((berth) => this.ships[berth].stage !== 'away').length
   }
 
   get yardFill(): number {
@@ -1258,6 +1303,7 @@ export class Terminal {
   private anyBox = (): number => this.port.paint(CARGO.goods.liveries, random, 'out')
 
   private paid(task: CraneTask, crane: Crane, colors: number[]): void {
+    if (this.opening) return
     const each = task.ship.call!.fee * this.port.appeal * (task.ship.call!.cargo === 'food' ? 1 + this.port.boost('atarazanas') : 1)
     let amount = 0
     let lost = 0
@@ -1299,20 +1345,16 @@ export class Terminal {
 
   update(dt: number): void {
     this.season()
-    this.port.train(dt)
-    this.payClock += dt
-    this.port.trade.clock += dt
+    if (!this.opening) {
+      this.port.train(dt)
+      this.payClock += dt
+      this.port.trade.clock += dt
+    }
     if (this.payClock >= PAYDAY) {
       this.payClock -= PAYDAY
-      const amount = this.game.payWages(this.port)
-      this.onPayday(new THREE.Vector3(CREW_ROOM.x + 0.13, GROUND_Y + 0.12, CREW_ROOM.z), amount)
-      // A retainer is paid for keeping a yard ready, as long as the port can be relied on.
-      for (const berth of this.port.works) {
-        const retainer = WORKS[this.port.yards[berth] as Works].retainer
-        if (!retainer || this.port.reliability < RETAINER_FLOOR) continue
-        this.game.earn(retainer, this.port)
-        this.onPay(new THREE.Vector3(BERTH_X[berth], QUAY_TOP + 0.3, -0.1), retainer)
-      }
+      const { wages, retainers } = this.game.payday(this.port)
+      this.onPayday(new THREE.Vector3(CREW_ROOM.x + 0.13, GROUND_Y + 0.12, CREW_ROOM.z), wages)
+      for (const { berth, amount } of retainers) this.onPay(new THREE.Vector3(BERTH_X[berth], QUAY_TOP + 0.3, -0.1), amount)
     }
     // The roster and the machines are looked over less often, which costs a new machine a moment at most.
     this.glance += dt
@@ -1320,8 +1362,10 @@ export class Terminal {
       this.glance = 0
       this.configure()
     }
-    this.arrivals()
-    this.traffic(dt)
+    if (!this.opening) {
+      this.arrivals()
+      this.traffic(dt)
+    }
     if (!this.held) this.dispatch(dt)
 
     this.cranes.forEach((crane, i) => {
@@ -1349,16 +1393,15 @@ export class Terminal {
       const near = this.trucks.some((t) => t.active && Math.abs(t.x - x) < 0.5 && Math.abs(t.z - z) < 0.1)
       arm.rotation.x += ((near ? -1.25 : 0) - arm.rotation.x) * Math.min(1, dt * 7)
     }
-    this.labour(dt)
+    if (!this.opening) this.labour(dt)
     if (!this.hasty) this.yard.sync()
     this.animate(dt)
     if (!this.hasty) this.showPreview()
     this.experience(dt)
 
     // How busy the port is, for judging whether another line would fit, is a matter of its container berths.
-    const quays = this.port.quays
-    const occupied = quays.filter((berth) => this.ships[berth].stage !== 'away').length
-    this.busy += (occupied / quays.length - this.busy) * (1 - Math.exp(-dt / BUSY_FADE))
+    const { occupied } = this
+    this.busy += (occupied / this.port.quays.length - this.busy) * (1 - Math.exp(-dt / BUSY_FADE))
     this.port.busy = this.ships.map((ship, berth) => ship.stage !== 'away'
       || this.queue.some((call) => (call.work ? call.work.yard === this.port.yards[berth] : this.port.home(call.contract) === berth)))
     const slow = Math.exp(-dt / PACE_FADE)
@@ -1378,7 +1421,7 @@ export class Terminal {
   // Time at work counts towards a promotion: a crane with a lift on, a tractor on a run, a yard crane with
   // lifts waiting, a gate with trucks in the port.
   private experience(dt: number): void {
-    if (this.held) return
+    if (this.held || this.opening) return
     const port = this.port
     for (const [machine, worker] of this.hands) {
       const busy = machine instanceof Crane ? machine.task !== null
@@ -1390,12 +1433,8 @@ export class Terminal {
 
   // A call at a yard for work: the vessel, what the work pays, and a deadline to turn her round by.
   private jobCall(works: Works, job: Job, gangs: number, built: boolean): Call {
-    const def = WORKS[works]
-    return {
-      name: def.names[Math.floor(this.roll() * def.names.length)], ship: 'feeder', hull: job.hull, unload: 0, load: 0,
-      fee: job.fee, bonus: job.bonus, window: Math.round((job.work / (def.booked ? 1 : gangs)) * def.slack + def.transit),
-      arrivedAt: this.game.time, contract: null, cargo: 'goods', work: { yard: works, vessel: job.vessel, need: job.work, built },
-    }
+    const { names } = WORKS[works]
+    return workCall(works, job, gangs, built, names[Math.floor(this.roll() * names.length)], this.game.time)
   }
 
   // Work for the yards that do something other than containers. A shipyard lays its next keel once the slip
@@ -1528,11 +1567,7 @@ export class Terminal {
         port.stats.diverted++
         continue
       }
-      this.queue.push({
-        name: contract.ships[Math.floor(random() * contract.ships.length)],
-        ship: contract.ship, hull: contract.hull, unload: contract.unload, load: contract.load, fee: contract.fee,
-        bonus: contract.bonus, window: contract.window, arrivedAt: g.time, contract: id, cargo: contract.cargo ?? 'goods',
-      })
+      this.queue.push(callOf(contract, g.time, random))
     }
   }
 
@@ -1702,16 +1737,7 @@ export class Terminal {
       delete this.port.keels[this.ships.indexOf(ship)]
     }
     if (own) {
-      const cost = g.voyageCost(own)
-      g.earn(-cost, this.port)
-      own.earned -= cost
-      own.voyages++
-      // Overseas she fills up again for the way back; between two of the player's ports she lands what she took on.
-      own.aboard = own.away === null ? g.capacity(own) : ship.loaded
-      own.at = own.away !== null && this.port.def.id === own.home ? own.away : own.home
-      own.due = g.time + g.seaTime(own)
-      own.calling = false
-      this.onVoyage(ship.deck, cost)
+      this.onVoyage(ship.deck, g.putToSea(own, this.port, ship.loaded))
     }
     if (call.work) {
       this.port.stats.jobs++
