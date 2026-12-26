@@ -2,6 +2,7 @@ import {
   CITY_PAYS, CITY_RANKS, GONE, JOB, LEVELS, LEVEL_KINDS, SIGHTS, SIGHT_STAGES, carryOver, catCost, newCity, thing,
   type CityState, type LevelKind, type SightId, type Thing,
 } from './city'
+import { chance, reseed } from './random'
 import { DAY, hourAt } from './clock'
 import { PLAIN } from '../kit'
 import { DROPS, WARES, WARES_AT_ONCE, WARE_SHARE, market, newTrade, wareIn, wareOf, type Dealings, type Ware, type WareId, type Way } from './wares'
@@ -2070,7 +2071,7 @@ export class Game {
     // The clock starts again with each session, so a ship's arrival is kept as the time she still has to run.
     const fleet = this.fleet.map((vessel) => ({ ...vessel, due: Math.max(0, vessel.due - time) }))
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      company, begun, wageLevel, quiet, sound, wide, god, active, ports, fleet, hulls, launched, savedAt: Date.now(),
+      company, begun, wageLevel, quiet, sound, wide, god, active, ports, fleet, hulls, launched, savedAt: Date.now(), chance: chance(),
     }))
   }
 
@@ -2106,6 +2107,7 @@ export class Game {
         for (const key of ['company', 'wageLevel', 'quiet', 'sound', 'wide', 'god', 'hulls', 'launched'] as const) {
           if (data[key] !== undefined) (game[key] as unknown) = data[key]
         }
+        if (data.chance !== undefined) reseed(data.chance)
         // A ship that was in port when the game was closed comes in again with what she had aboard.
         game.fleet = ((data.fleet ?? []) as Vessel[]).map((vessel) => ({ ...vessel, calling: false }))
         // Wages were once a cut taken out of every box's fee.

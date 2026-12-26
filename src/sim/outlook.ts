@@ -1,37 +1,38 @@
 // What a port comes to in the long run, worked out from what it has and not by running it: how many ships are likely to lie at the
-// berths, how long each stays, how many wait offshore and what it all brings in. A few hundred sums, so fifty ports cost nothing.
+// berths, how long each stays, how many wait offshore and what it all brings in. A few thousand sums, so fifty ports cost nothing.
 //
-// Two flows meet. The lines bring so many boxes an hour, by their timetables. The port can move so many: the cranes at a berth, and
-// what the berths share, which is tractors, yard cranes and the gate. The slowest counts for most, but each of the others that is
-// nearly as slow holds things up as well (`SHARP`). From the two follows how long a ship lies at a berth, and from that how many berths
-// are taken at any one time. The numbers in `FIT` were found by running real ports of every size without a window and are checked against
-// them by `test/outlook.test.ts`: fit them again if cranes, tractors, the yard or the gate come to work in another way.
+// The laws are these. A crane works through one tractor load at a time, and waits for the tractor where it has to. All the ships together have
+// to share the tractors, the yard cranes, the places beside the stacks and the room in the yard, and the slowest of these sets the
+// pace. As many boxes lie in the yard as are landed in the time each waits there. As many berths are taken as ships come in the time each
+// stays. How long each single job takes is known exactly (`rates.ts`). What is left over, how things get in each other's way, are
+// the few numbers in `FIT`. They were found by running ordinary ports of every size without a window, and hold as well for ports nobody would
+// build, which were not used to find them: `test/quiet.test.ts` checks some of both.
 import { DAY } from './clock'
 import { pace, type Trade } from './crew'
 import {
   CARGO, GATE_INTERVAL, MAX_QUEUE, PACE, STEP, STREAK, WORKS, type CargoId, type Contract, type Game, type Port, type Rules, type Works,
 } from './game'
-import { CLASSES } from './layout'
+import { BOX } from '../kit'
+import { CLASSES, type ClassId } from './layout'
+import { ROLL, SAIL } from './motion'
+import { atWork, cargo, hauls, lorryTime, passage, quayLift, riseOf, yardLift, type Reach, type Stow } from './rates'
+import { YARD } from './yard'
 
 export const FIT = {
-  // Seconds a quay crane takes over one lift, and over each tractor whatever is on it.
-  lift: 8.3, turn: 1.78,
-  // Seconds of driving a trip, at the pace of an unhurried tractor, and of waiting for a yard crane.
-  drive: 1.88, stow: 1.32,
-  // Seconds a yard crane takes over one lift, and the share of the blocks that are of use at once.
-  dig: 5.5, blocks: 0.775,
-  // Lorries that really come through, against what the booths could take, and how much bigger and faster ones add: they still have to find
-  // a stack to go to.
-  gate: 0.95, bulk: 0.225, haste: 0.8,
-  // How much the slowest link counts over the rest, and how much a second and a third crane at a berth add.
-  sharp: 6.4, crew: 0.865, radio: 0.21,
-  // Seconds a ship takes to come and go, how much of that a tug saves, and how much ships are in each other's way.
-  moor: 47.5, tug: 0.05, channel: 0.26,
+  // How much farther a block has to be before tractors use it a good deal less, and how much longer than the drive itself traffic makes it.
+  near: 0.958, jam: 0.06,
+  // Boxes put aside for every one that is fetched, for each box the stacks are high on average, and how many vehicles find a place at once
+  // beside a block.
+  dig: 0.12, bays: 2.615,
+  // How much the slowest link counts over the rest.
+  sharp: 6.147,
+  // The part of the way that tugs are at her side.
+  tug: 0.661,
   // How evenly the berths fill; how rare a queue is while there are berths enough, most of all with one line, which keeps to its
   // timetable; and how full the queue gets, and how soon, when there are not.
-  even: 1.34, lone: 2.1, orderly: 30, brim: 1.31, spill: 3.6,
+  even: 1.428, lone: 1.707, orderly: 23.269, brim: 1.389, spill: 2.72,
   // How far the time a ship takes strays from the usual, as a share of it.
-  stray: 0.113,
+  stray: 0.167,
 }
 
 // One line's ships, on average.
@@ -63,6 +64,9 @@ export interface Outlook {
   each: Record<CargoId, number>
   imports: number
   exports: number
+  // Boxes a second that are landed and not collected because the gate cannot keep up, and how many the yard has room for.
+  piling: number
+  space: number
   // The share of their time that hands have something to do.
   busy: number
   // For each yard of another kind: gang-seconds a second, the share of the time a ship is there, and money a second.
@@ -103,7 +107,8 @@ function within(limit: number, usual: number): number {
   return 1 / (1 + Math.exp(-1.7 * z))
 }
 
-export function outlook(game: Game, port: Port): Outlook {
+// `stock` is how many imports lie in the yard now. It matters only where the gate is too slow: until the yard is full nobody notices.
+export function outlook(game: Game, port: Port, stock = port.yardImports): Outlook {
   const { levels } = port
   const rules: Partial<Rules> = port.def.rules ?? {}
   const hands = (trade: Trade) => port.workers.filter((worker) => worker.post?.trade === trade)
@@ -122,22 +127,13 @@ export function outlook(game: Game, port: Port): Outlook {
 
   const trip = 1 + levels.trailer
   const hook = Math.min(trip, 1 + levels.spreader)
-  const stow = Math.min(trip, 1 + levels.yardSpreader)
-  const lorry = Math.min(1 + levels.truckLoad, 1 + levels.yardSpreader)
+  const stow = 1 + levels.yardSpreader
+  const lorry = 1 + levels.truckLoad
   const quays = port.quays.filter((berth) => port.cranes[berth] > 0)
   const berths = Math.max(1, quays.length)
-  const team = sum(quays.map((berth) => port.cranes[berth] ** FIT.crew)) / berths
-  // Boxes a second that all berths have to share.
-  const drive = (FIT.drive / tractor) / (1 + FIT.radio * levels.dispatch) + (FIT.stow * trip) / stow / gantry + FIT.turn
-  const shared = [
-    (hands('tractor').length * trip) / drive,
-    (port.blocks.length * FIT.blocks) / ((FIT.dig / gantry) * (1 / stow + 1 / lorry)),
-    ((2 * hands('gate').length * (1 + levels.truckLoad) ** FIT.bulk * (1 + STEP.truck * levels.truckSpeed) ** FIT.haste) / GATE_INTERVAL) * FIT.gate * skill('gate') * go * road,
-  ]
-  const rate = (heft: number, working: number) => {
-    const own = (team * trip) / (((trip / hook) * FIT.lift * heft) / crane + FIT.turn)
-    return Math.max(1e-6, sum([own, ...shared.map((all) => all / working)].map((one) => Math.max(1e-6, one) ** -FIT.sharp)) ** (-1 / FIT.sharp))
-  }
+  const tractors = Math.max(0.01, hands('tractor').length)
+  const tiers = 2 + levels.stackHeight
+  const cap = port.blocks.length * YARD.blockCols * YARD.rows * tiers
 
   // Low water keeps the deepest ships from coming in and from going out.
   const shut = rules.tide ? 1 - Math.acos(rules.tide.sill) / Math.PI : 0
@@ -145,31 +141,117 @@ export function outlook(game: Game, port: Port): Outlook {
   const lines = port.contracts.map((id) => port.contract(id))
   const deep = lines.map(({ ship }) => (ebb && CLASSES[ship].dredge > 0 && CLASSES[ship].dredge === levels.dredge ? ebb : 0))
   const often = lines.map((line) => 1 / port.every(line))
-  const boxes = lines.map(({ unload, load }) => unload + load)
   // The player's own ships that trade here take up berths like the rest.
   const own = game.fleet.filter(({ home, away }) => home === port.def.id || away === port.def.id).map((vessel) => ({
-    often: 1 / (game.seaTime(vessel) * (vessel.away === null ? 1 : 2) + 200), boxes: 2 * game.capacity(vessel), heft: CARGO[vessel.fit].heft,
+    often: 1 / (game.seaTime(vessel) * (vessel.away === null ? 1 : 2) + 200), unload: game.capacity(vessel), load: game.capacity(vessel),
+    ship: vessel.size, cargo: vessel.fit, wait: 0,
   }))
-  const calls = [...lines.map((line, k) => ({ often: often[k], boxes: boxes[k], heft: CARGO[line.cargo ?? 'goods'].heft, wait: deep[k] })),
-    ...own.map((ship) => ({ ...ship, wait: 0 }))]
+  const calls = [...lines.map((line, k) => ({ often: often[k], unload: line.unload, load: line.load, ship: line.ship, cargo: line.cargo ?? 'goods', wait: deep[k] })), ...own]
   const callers = sum(calls.map((call) => call.often))
   const orderly = FIT.orderly * (1 + FIT.lone / Math.max(1, calls.length))
+  const idle = (kind: CargoId) => (sum(CARGO[kind].dwell) / 2) * (rules.dwell ?? 1)
+
+  // What the machines need for each job, from their speeds and the distances.
+  const rise = riseOf(levels)
+  const extra = BOX.h * (Math.max(0, levels.stackHeight - 2) + levels.yardSpreader)
+  const ways = quays.map((berth) => hauls(berth, port.blocks, port.cranes, FIT.near))
+  const passages = quays.map(passage)
+  const mean = (list: number[]) => sum(list) / Math.max(1, list.length)
+  const pace$ = tractor / (1 + FIT.jam)
+  // Lorries a second: as many as the booths can take, and as the road in and out has room for.
+  const clerks = hands('gate').length
+  const hustle = 1 + STEP.truck * levels.truckSpeed
+  const about = (lifting: number) => lorryTime(port.blocks, hustle, lifting)
+  const lorries = Math.max(1e-6, Math.min((clerks * hustle * skill('gate') * go * road) / GATE_INTERVAL,
+    (clerks * ROLL.perLane) / about(6)))
+  // Boxes for export are asked for ahead, and take up part of the yard. The rest is for imports.
+  const wanted = Math.min(cap * 0.4, 1.5 * sum(lines.map(({ load }) => load)))
+  // Where lorries are too few there are never so many.
+  const asked = sum(calls.map((call) => call.often * call.load))
+  const space = cap - wanted * Math.min(1, (lorries * lorry) / Math.max(1e-6, asked))
+  const full = Math.min(1, Math.max(0, stock / space - 0.94) * 20)
+
+  // What each ship asks of the quay cranes does not change from one of the rounds below to the next.
+  type Job = { ship: ClassId; unload: number; load: number; cargo: CargoId; quay: { team: number; lift: Reach }[] }
+  const job = (ship: ClassId, unload: number, load: number, kind: CargoId): Job => ({
+    ship, unload, load, cargo: kind, quay: quays.map((berth) => {
+      const team = atWork(ship, port.cranes[berth])
+      return { team, lift: quayLift(ship, unload, rise, crane, CARGO[kind].heft, team) }
+    }),
+  })
+  const asks = calls.map((call) => job(call.ship, call.unload, call.load, call.cargo))
+  const yardAt = (high: number) => [5, 1].map((row) => yardLift(gantry, tiers, extra, FIT.dig * high, row))
+
+  // Seconds of work on a ship while so many are worked on at once, the yard cranes being busy so much of their time (`rush`) and only a
+  // share `fed` of her exports being there.
+  const work = (call: Job, working: number, rush: number, fed: number, [inward, outward]: Stow[]) => {
+    const load = call.load * fed
+    const { trips: [off, on], lifts } = cargo(call.ship, call.unload, load, trip, hook)
+    const [some, more] = [call.unload / Math.max(1, off), load / Math.max(1, on)]
+    const [stores, fetches] = [Math.ceil(some / stow - 1e-6), Math.ceil(more / stow - 1e-6)]
+    const queue = (Math.min(rush, 0.9) / (1 - Math.min(rush, 0.9)) / 2) * inward.store
+    let driven = 0
+    const alone = call.quay.map(({ team, lift }, at) => {
+      const again = lift.fetch + 2 * lift.across + lift.set
+      const [out, back] = ways[at].map((far) => far / pace$)
+      // Off the ship: the crane has the first boxes up while the tractor is still on its way, and one waits for the other.
+      const ready = Math.max(lift.fetch + lift.across + Math.max(lift.across, lift.along), back)
+      const rest = (lifts[0] / Math.max(1, off) - 1) * again
+      const landing = ready + lift.set + rest
+      // Onto it: the tractor is sent to the stacks first, and the crane stands idle until it is back. A port with radios sends for the
+      // next load while the crane is still at the last.
+      const gather = out + queue + fetches * outward.fetch
+      const place = lift.set + lift.across + lift.fetch + (lifts[1] / Math.max(1, on) - 1) * again
+      const loading = levels.dispatch ? Math.max(Math.max(back, lift.across, lift.along) + place, gather) : gather + back + place
+      // Where tractors are short the boxes hang ready before one comes, so it never waits for the first.
+      driven += (off * (back + lift.set + rest + out + queue + stores * inward.clear) + on * (gather + back + place - lift.across - lift.fetch)) / berths
+      return (off * landing + on * loading) / team + ((team - 1) / (2 * team)) * landing
+    })
+    const lifted = off * stores * inward.store + on * fetches * outward.fetch + (call.unload / Math.min(lorry, stow)) * inward.fetch + (load / Math.min(lorry, stow)) * outward.store
+    // A place beside the stacks is kept for a vehicle from the moment it is sent.
+    const [picks, drops] = [call.unload / lorry, load / lorry]
+    const held = driven + (picks + drops) * (about(inward.fetch + outward.store) * 0.6 + queue)
+    // What all the ships have to share: tractors, yard cranes, places beside the stacks, room for boxes until they are collected, and lorries once there is none.
+    const links = [
+      berths / sum(alone.map((time) => 1 / time)), (working * driven) / tractors, (working * lifted) / port.blocks.length,
+      (working * held) / (port.blocks.length * FIT.bays),
+      (working * call.unload * idle(call.cargo)) / space, (full * working * call.unload) / (lorries * lorry),
+    ]
+    return { time: sum(links.map((link) => link ** FIT.sharp)) ** (1 / FIT.sharp) + (fed < 1 ? SAIL.starve : 0), lifted }
+  }
 
   // How many ships are worked at once decides what each gets of the shared machines, and the other way round: a few rounds settle it.
-  const quick = FIT.moor / (1 + STEP.tug * levels.tug * FIT.tug) + 5
-  let [working, room, moor, crowd, load] = [Math.max(0.5, 0.6 * berths), 1, quick, [1], 0]
+  const quick = 1 + STEP.tug * levels.tug * FIT.tug
+  const guided = port.boost('farola') > 1 ? 4 / 3 : 1
+  const come = mean(passages.map((one) => one.come)) / quick / guided
+  const cast = SAIL.side / quick
+  const away = cast + mean(passages.map((one) => one.out))
+  const block = come + cast + mean(passages.map((one) => one.clear))
+  let [working, room, moor, crowd, load, rush, fed, high] = [Math.max(0.5, 0.6 * berths), 1, come + away, [1], 0, 0, 1, 1]
   let stays: number[] = []
-  if (calls.length) for (let k = 0; k < 12; k++) {
-    moor = quick * (1 + (berths > 1 ? FIT.channel : 0) * Math.min(1.5, callers * room * quick))
-    const work = calls.map((call) => call.boxes / rate(call.heft, Math.max(0.5, working)))
-    stays = work.map((time, n) => time + moor + calls[n].wait)
+  if (calls.length && quays.length) for (let k = 0; k < 20; k++) {
+    // One ship at a time has the channel. The wait for it is that of any queue with one server whose jobs all take the same time.
+    const taken$ = Math.min(0.9, callers * room * block)
+    moor = come + away + (taken$ * block) / 2 / (1 - taken$)
+    const was = [working, room, fed, high]
+    const yard = yardAt(high)
+    const jobs = asks.map((ask) => work(ask, Math.max(0.5, working), rush, fed, yard))
+    stays = jobs.map(({ time }, n) => time + moor + calls[n].wait)
     load = sum(calls.map((call, n) => call.often * stays[n]))
     crowd = settle(load, berths, FIT.even, orderly)
     const busy = Math.min(load, taken(crowd, berths))
     room = busy / load
-    working = (working + (busy * sum(calls.map((call, n) => call.often * work[n]))) / load) / 2
+    working = (working + (busy * sum(calls.map((call, n) => call.often * jobs[n].time))) / load) / 2
+    rush = (rush + (room * sum(calls.map((call, n) => call.often * jobs[n].lifted))) / port.blocks.length) / 2
+    // In a yard full of imports there is no room to set an export down.
+    fed = (fed + Math.min(1, (lorries * lorry) / Math.max(1e-6, room * asked)) * (1 - full)) / 2
+    if (fed > 0.995) fed = 1
+    const lying = Math.min(space, room * sum(calls.map((call) => call.often * call.unload * idle(call.cargo)))) * (1 - full) + space * full + wanted * fed
+    high = (high + lying / (port.blocks.length * YARD.blockCols * YARD.rows)) / 2
+    if ([working, room, fed, high].every((one, n) => Math.abs(one - was[n]) < 0.002)) break
   }
 
+  const boxes = lines.map((line) => line.unload + line.load * fed)
   const usual = calls.length ? load / callers : 0
   const turn = usual / berths
   const met = crowd.slice(0, -1)
@@ -210,8 +292,8 @@ export function outlook(game: Game, port: Port): Outlook {
 
   const landed = lines.map((line, k) => often[k] * room * line.unload)
   const queue = sum(crowd.map((odd, n) => odd * Math.max(0, n - berths)))
-  const cap = port.blocks.length * 48 * (2 + levels.stackHeight)
   const allow = sum(lines.map((line) => line.load))
+  const each = (kind: CargoId) => work(job('feeder', 20, 16, kind), Math.max(0.5, working), rush, fed, yardAt(high)).time / 36
   return {
     pays: lines$ + sum(yards.map((yard) => yard.pays)),
     boxes: sum(lines.map((_, k) => often[k] * room * boxes[k])),
@@ -221,7 +303,8 @@ export function outlook(game: Game, port: Port): Outlook {
     trips: lines.map((line, k) => ({ line, often: often[k], stay: stays[k], onTime: onTime[k] })),
     crowd, queue, turn, moor, yards,
     berths: Math.min(load, taken(crowd, berths)),
-    each: { goods: 1 / rate(CARGO.goods.heft, Math.max(0.5, working)), food: 1 / rate(CARGO.food.heft, Math.max(0.5, working)), machines: 1 / rate(CARGO.machines.heft, Math.max(0.5, working)) },
+    each: { goods: each('goods'), food: each('food'), machines: each('machines') },
+    piling: sum(landed) - Math.min(sum(landed), lorries * lorry), space,
     imports: Math.round(sum(lines.map((line, k) => (landed[k] * sum(CARGO[line.cargo ?? 'goods'].dwell)) / 2)) * (rules.dwell ?? 1)),
     exports: Math.round(Math.min(cap * 0.4, allow * 1.5 + (queue * allow) / Math.max(1, lines.length)) * (lines.length > 1 ? 1 : 0.8)),
     busy: Math.min(1, working / berths),

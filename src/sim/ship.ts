@@ -10,6 +10,7 @@ import { Stock } from './boxes'
 import {
   BERTH_X, BOLLARDS, CLASSES, LANE_Z, OFF_EAST, OFF_WEST, ROW_PITCH, bollardNear, deckOf, type ClassId, type ShipClass,
 } from './layout'
+import { SAIL } from './motion'
 import { random } from './random'
 
 export interface Call {
@@ -56,14 +57,8 @@ export type Stage = 'away' | 'arrive' | 'berth' | 'work' | 'cast' | 'depart'
 
 interface Column { through: number; imports: number; exports: number }
 
-const SIDE_TIME = 4
-// A ship on her way out gathers speed all the way: this is how fast she has gone on average by `CLEAR`, just past the
-// terminal. How much farther it is to the end of the port makes no difference to how soon the channel is free.
-const CRUISE = 0.9
-const CLEAR = TERMINAL_X1 + 5.7
-// The approach is a long way on a big port, so a ship makes most of it at sea speed:
-// a few seconds to slow down, plus the distance at this pace.
-const APPROACH = { settle: 5, speed: 2.75 }
+// Just past the terminal. How much farther it is to the end of the port makes no difference to how soon the channel is free.
+export const CLEAR = TERMINAL_X1 + 5.7
 
 export function berthZ(spec: { beam: number }): number {
   return 0.05 + spec.beam / 2
@@ -446,12 +441,22 @@ export class Ship {
     return best
   }
 
+  // Where a box is for the crane that wants it: as if the water were still, at the height of the tide. How long a lift takes must not hang
+  // on the waves, which are only there to be looked at. The crane draws itself `bob` higher.
+  private still(col: number, tier: number): THREE.Vector3 {
+    const at = this.form.local(col, tier)
+    return at.set(this.pose.x + at.x, this.water.level + at.y, this.pose.z + at.z)
+  }
+  get bob(): number {
+    return this.tilt.heave - this.water.level
+  }
+
   topPos(col: number): THREE.Vector3 {
-    return this.form.group.localToWorld(this.form.local(col, this.height(col) - 1))
+    return this.still(col, this.height(col) - 1)
   }
 
   freePos(col: number): THREE.Vector3 {
-    return this.form.group.localToWorld(this.form.local(col, this.height(col)))
+    return this.still(col, this.height(col))
   }
 
   // How many imports stand on a stack, and how many more boxes it has room for.
@@ -498,25 +503,25 @@ export class Ship {
     switch (this.stage) {
       case 'arrive': {
         const run = this.berthX - OFF_WEST
-        const t = Math.min(1, this.clock / (APPROACH.settle + run / APPROACH.speed))
+        const t = Math.min(1, this.clock / (SAIL.settle + run / SAIL.speed))
         this.pose.x = OFF_WEST + run * (1 - (1 - t) * (1 - t))
         if (t >= 1) this.next('berth')
         break
       }
       case 'berth':
-        this.pose.z = LANE_Z + (this.berthZ - LANE_Z) * smooth(this.clock / SIDE_TIME)
-        if (this.clock >= SIDE_TIME) {
+        this.pose.z = LANE_Z + (this.berthZ - LANE_Z) * smooth(this.clock / SAIL.side)
+        if (this.clock >= SAIL.side) {
           this.next('work')
           result = 'berthed'
         }
         break
       case 'cast':
-        this.pose.z = this.berthZ + (LANE_Z - this.berthZ) * smooth(this.clock / SIDE_TIME)
-        if (this.clock >= SIDE_TIME) this.next('depart')
+        this.pose.z = this.berthZ + (LANE_Z - this.berthZ) * smooth(this.clock / SAIL.side)
+        if (this.clock >= SAIL.side) this.next('depart')
         break
       case 'depart': {
         const run = CLEAR - this.berthX
-        const t = this.clock / (run / CRUISE)
+        const t = this.clock / (run / SAIL.cruise)
         this.pose.x = Math.min(OFF_EAST, this.berthX + run * t * t)
         if (this.pose.x >= OFF_EAST) {
           this.next('away')

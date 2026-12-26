@@ -34,14 +34,17 @@ import { Folk, type Stray } from './folk'
 import { stroller } from './malaga/cats'
 import { CAT_SIZE, townLevel, townSteps } from './models/town'
 import { GROUND_Y, ROAD } from './sim/layout'
+import { random } from './sim/random'
 import { YARD_SIZE, blockCenter } from './sim/yard'
 import { CATS, LEVELS, LEVEL_KINDS, SIGHTS, SIGHT_STAGES, thing } from './sim/city'
 import './matte'
 import { ahead, owed as brewing, paints } from './ready'
 
 const FRAME = 1 / 30
-// Running fast: the longest step of play, the milliseconds of each frame it may take, and between saves.
-const STEP = 0.05
+// The game itself always goes on in steps of this length, in sight or out of it, at any speed and however many pictures a machine manages. So
+// from one save, with the same things bought at the same steps, it plays out the same.
+const STEP = FRAME
+// Running fast: the milliseconds of each frame it may take, and between saves.
 const BUDGET = 36
 const SAVE_GAP = 2000
 // The view the game opens on. From there the player drags it anywhere and zooms from one worker to the whole port. While the
@@ -270,7 +273,7 @@ scene.add(folk.group)
 // Every other port the player owns: what it earns, and how it is likely to look (`sim/quiet.ts`).
 const quiet = new Map<Port, Quiet>()
 // Which of its likely pictures a port opens on next.
-let visits = Math.floor(Math.random() * PICTURES)
+let visits = Math.floor(random() * PICTURES)
 
 function hush(port: Port, left?: Scene): void {
   const rest = new Quiet(game, port, left)
@@ -450,13 +453,12 @@ function rush(seconds: number, budget = Infinity): number {
   still(true)
   let done = 0
   let last = false
-  while (!last && seconds - done > 1e-6) {
-    const dt = Math.min(STEP, seconds - done)
-    done += dt
+  while (!last && seconds - done >= STEP - 1e-6) {
+    done += STEP
     // The last step before the frame is a whole one, so that blueprints and the like are up to date.
-    last = seconds - done <= 1e-6 || performance.now() - began >= budget
+    last = seconds - done < STEP - 1e-6 || performance.now() - began >= budget
     if (last) still(false)
-    if (step(dt)) unsaved = true
+    if (step(STEP)) unsaved = true
   }
   still(false)
   fx.enabled = effects
@@ -875,7 +877,7 @@ if (params.has('demo')) {
 if (params.has('speed')) game.speed = Number(params.get('speed'))
 const perf = params.has('perf') ? new Perf(renderer, Number(params.get('perf')), Number(params.get('perfs') ?? 8), () => ({ ...renderer.info.memory })) : null
 // For poking at the scene from the console while it is measured.
-if (perf) Object.assign(window, { harbor: { THREE, scene, renderer, camera, worlds, quiet, city, sky, folk, paints } })
+if (perf) Object.assign(window, { harbor: { THREE, scene, renderer, camera, worlds, quiet, city, sky, folk, paints, fx, ui, pipeline } })
 let last = performance.now()
 // The time of day at the last frame. The frame clock may stand still while the computer sleeps, but this does not.
 let seen = Date.now()
@@ -1003,6 +1005,8 @@ if (params.has('fps')) {
   setTimeout(sample, Math.max(0.5, Number(params.get('fps'))) * 1000)
 }
 
+// Seconds that have gone by and not been played yet. Less than nothing when the game is a little ahead.
+let unplayed = 0
 renderer.setAnimationLoop((now) => {
   const elapsed = (now - last) / 1000
   // Thirty pictures a second is plenty for ships and cranes, but not for the whole view going by.
@@ -1013,7 +1017,9 @@ renderer.setAnimationLoop((now) => {
   catchUp()
   const moment = Math.min(elapsed, 0.05)
   if (game.speed === 1) {
-    if (step(moment)) save()
+    // Whole steps only. What is left over counts for the next picture, so that nearly every one has just one step to show.
+    unplayed += moment
+    for (; unplayed > STEP / 2; unplayed -= STEP) if (step(STEP)) save()
     perf?.mark('play')
     scenery(moment)
   }

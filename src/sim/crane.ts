@@ -5,17 +5,15 @@ import { CRANE_FAMILIES, drivePack, quayCrane, spreader, trolley } from '../mode
 import { C } from '../style'
 import type { BoxPool } from './boxes'
 import { APRON_Z, VEHICLE_BOX_Y } from './layout'
+import { QUAY, glide } from './motion'
 import type { Ship } from './ship'
 import type { Carrier } from './vehicles'
 
-const HOIST_Y = 0.66
-const GRIP = BOX.h / 2 + 0.006
+export const GRIP = BOX.h / 2 + 0.006
 // How far the boom lifts when the berth is empty, and how fast it moves.
 const LUFF = { angle: 0.85, speed: 0.6 }
 const ACROSS = new THREE.Vector3(1, 0, 0)
 export const CRANE_GAP = 0.52
-// The best speed of the first cranes. Past it, pulling up and gripping get quicker too.
-const USUAL_SPEED = 1.75
 
 // So many boxes off or onto one stack on deck, lifted together.
 export interface Pick { col: number; count: number }
@@ -31,11 +29,7 @@ export interface CraneTask {
   heft: number
 }
 
-export function approach(current: number, target: number, maxSpeed: number, dt: number, brisk = 1): number {
-  const diff = target - current
-  const step = Math.min(maxSpeed, (Math.abs(diff) * 5 + 0.04) * brisk) * dt
-  return Math.abs(diff) <= step ? target : current + Math.sign(diff) * step
-}
+const approach = (current: number, target: number, maxSpeed: number, dt: number, brisk = 1) => glide(QUAY, current, target, maxSpeed, dt, brisk)
 
 export class Crane {
   readonly group = new THREE.Group()
@@ -59,7 +53,7 @@ export class Crane {
   // What hangs from the spreader, the top box first.
   private held: THREE.Mesh[] = []
   private tz = APRON_Z
-  private sy = HOIST_Y
+  private sy = QUAY.top
   // Set by the port: no ship is alongside, so the boom may lift clear of the water.
   boomUp = false
   // Where a crane sent to the next berth is making for along the rails, until it gets there or is given work.
@@ -118,12 +112,12 @@ export class Crane {
 
   // Where the spreader hangs while it travels.
   private get top(): number {
-    return HOIST_Y + this.rise
+    return QUAY.top + this.rise
   }
 
   // Much faster machines pull up as smartly as they run.
   private get brisk(): number {
-    return Math.max(1, this.speed / USUAL_SPEED)
+    return Math.max(1, this.speed / QUAY.usual)
   }
 
   get hook(): THREE.Vector3 {
@@ -158,17 +152,17 @@ export class Crane {
   private travel(x: number, z: () => number, left: Crane | null, right: Crane | null): boolean {
     const lo = left ? left.x + CRANE_GAP : -Infinity
     const hi = right ? right.x - CRANE_GAP : Infinity
-    this.x = Math.min(hi, Math.max(lo, approach(this.x, x, 0.3 * this.speed, this.dt, this.brisk)))
+    this.x = Math.min(hi, Math.max(lo, approach(this.x, x, QUAY.run * this.speed, this.dt, this.brisk)))
     const pace = this.speed / (this.task?.heft ?? 1)
     // A neighbour standing exactly one gap away must not hold it a rounding error short.
     if (Math.abs(this.x - x) < 1e-6) this.x = x
-    this.tz = approach(this.tz, z(), 0.45 * pace, this.dt, this.brisk)
+    this.tz = approach(this.tz, z(), QUAY.trolley * pace, this.dt, this.brisk)
     this.hoist(this.top)
     return this.x === x && this.tz === z()
   }
 
   private hoist(y: number): boolean {
-    this.sy = approach(this.sy, y, (0.45 * this.speed) / (this.task?.heft ?? 1), this.dt, this.brisk)
+    this.sy = approach(this.sy, y, (QUAY.hoist * this.speed) / (this.task?.heft ?? 1), this.dt, this.brisk)
     return this.sy === y
   }
 
@@ -205,7 +199,7 @@ export class Crane {
           }))
           return true
         },
-        this.pause(0.25),
+        this.pause(QUAY.grip),
         () => this.hoist(this.top),
         () => this.travel(task.x, () => APRON_Z, ...this.neighbours),
         () => this.carrierReady(task),
@@ -218,7 +212,7 @@ export class Crane {
           this.onMove(task, colors)
           return true
         },
-        this.pause(0.25),
+        this.pause(QUAY.grip),
         () => this.hoist(this.top),
       ]
     })
@@ -238,7 +232,7 @@ export class Crane {
           this.grab(task.carrier!.give(count))
           return true
         },
-        this.pause(0.25),
+        this.pause(QUAY.grip),
         () => this.hoist(this.top),
         () => this.travel(task.x, () => ship.freePos(col).z, ...this.neighbours),
         () => {
@@ -252,7 +246,7 @@ export class Crane {
           this.onMove(task, colors)
           return true
         },
-        this.pause(0.25),
+        this.pause(QUAY.grip),
         () => this.hoist(this.top),
       ]
     })
@@ -286,8 +280,8 @@ export class Crane {
         to = Math.min(hi, right ? right.x - CRANE_GAP : Infinity, Math.max(lo, left ? left.x + CRANE_GAP : -Infinity, this.rest))
         if (this.x === to) this.rest = null
       }
-      this.x = approach(this.x, to, 0.3 * this.speed, dt)
-      this.tz = approach(this.tz, APRON_Z, 0.45, dt)
+      this.x = approach(this.x, to, QUAY.run * this.speed, dt)
+      this.tz = approach(this.tz, APRON_Z, QUAY.trolley, dt)
       this.hoist(this.top)
     }
     this.pose()
@@ -297,12 +291,15 @@ export class Crane {
     this.group.position.x = this.x
     this.boom.rotation.x = -this.lift
     stretch(this.stay, this.apex, this.hang.clone().applyAxisAngle(ACROSS, -this.lift).add(this.boom.position))
+    // Over a ship the spreader rides the waves with her, the more so the nearer it is to her boxes.
+    const low = this.top - this.sy
+    const y = this.task && this.tz > 0 ? this.sy + this.task.ship.bob * Math.min(1, low / 0.12) : this.sy
     this.trolley.position.set(0, 0.745 + this.rise, this.tz)
-    this.spreader.position.set(0, this.sy, this.tz)
+    this.spreader.position.set(0, y, this.tz)
     this.falls.forEach((fall, i) => {
       const fx = (i % 2 ? 1 : -1) * 0.05
       const fz = this.tz + (i < 2 ? 1 : -1) * 0.025
-      stretch(fall, new THREE.Vector3(fx, 0.73 + this.rise, fz), new THREE.Vector3(fx, this.sy, fz))
+      stretch(fall, new THREE.Vector3(fx, 0.73 + this.rise, fz), new THREE.Vector3(fx, y, fz))
     })
   }
 }

@@ -2,7 +2,8 @@ import { expect, test } from 'vitest'
 import { UPGRADES, type Game, type Port } from '../src/sim/game'
 import { outlook } from '../src/sim/outlook'
 import { PICTURES, Quiet } from '../src/sim/quiet'
-import { reseed } from '../src/sim/random'
+import { chance, reseed } from '../src/sim/random'
+import { quayLift, riseOf } from '../src/sim/rates'
 import { Terminal } from '../src/sim/terminal'
 import type { Water } from '../src/water'
 import { firstMachines, maxOut, sim, type Sim } from './harness'
@@ -54,6 +55,66 @@ for (const [name, build, seconds] of [['young', young, 3600], ['middling', middl
     expect(Math.abs(view.queue - queue)).toBeLessThan(1.5)
   }, 120000)
 }
+
+// Ports nobody would build. The laws have to hold for them as well: one slow link holds up everything else.
+const odd: [string, (port: Port) => void][] = [
+  ['one tractor at a finished port', (port) => { finished(port); port.levels.carrier = 0 }],
+  ['two yard blocks at a finished port', (port) => { finished(port); port.levels.yardBlock = 0 }],
+  ['the slowest cranes at a finished port', (port) => { finished(port); port.levels.craneSpeed = 0 }],
+  ['four berths and one tractor at a young port', (port) => { young(port); port.levels.berth = port.levels.crane = 3; port.levels.carrier = 0 }],
+]
+for (const [name, build] of odd) {
+  test(`the numbers hold for ${name}`, () => {
+    const { game, port, run } = working(17, build)
+    const { boxes, earned } = port.stats
+    run(1500)
+    const view = outlook(game, port)
+    for (const ratio of [(view.boxes * 1500) / (port.stats.boxes - boxes), (view.pays * 1500) / (port.stats.earned - earned)]) {
+      expect(ratio).toBeGreaterThan(0.65)
+      expect(ratio).toBeLessThan(1.5)
+    }
+  }, 120000)
+}
+
+test('one tractor and radios do not bring a finished port to a stop', () => {
+  const { port, run } = working(17, (port) => { finished(port); port.levels.carrier = 0 }, 1100)
+  const boxes = port.stats.boxes
+  run(400)
+  expect(port.stats.boxes - boxes).toBeGreaterThan(60)
+}, 120000)
+
+test('a quay crane takes as long over a box as its speeds and distances say', () => {
+  const { game, port, terminal } = working(19, young, 60)
+  const crane = terminal['cranes'][0]
+  const times: number[] = []
+  let began: number | null = null
+  for (let t = 0; t < 900 / 0.05; t++) {
+    game.tick(0.05)
+    terminal.update(0.05)
+    if (crane.task?.kind === 'unload') began ??= game.time
+    else if (began !== null) {
+      times.push(game.time - began)
+      began = null
+    }
+  }
+  const levels = port.levels
+  const { fetch, across, set } = quayLift('coaster', 6, riseOf(levels), crane.speed, 1, 1)
+  // From one that follows straight on another no end is seen, so the shortest are the single lifts.
+  expect(Math.min(...times)).toBeGreaterThan(0.75 * (fetch + 2 * across + set))
+  expect(Math.min(...times)).toBeLessThan(1.35 * (fetch + 2 * across + set))
+}, 60000)
+
+test('behind a slow gate the yard fills up, and only then does the port feel it', () => {
+  const { game, port } = working(23, (port) => { middling(port); port.levels.gate = 0 }, 60)
+  const quiet = new Quiet(game, port)
+  const { pays, piling, space } = quiet.outlook
+  expect(piling).toBeGreaterThan(0)
+  rest(game, quiet, (0.5 * space) / piling)
+  expect(quiet.outlook.pays / pays).toBeGreaterThan(0.95)
+  rest(game, quiet, (0.8 * space) / piling)
+  expect(quiet.outlook.pays / pays).toBeLessThan(0.7)
+  expect(port.yardImports).toBeLessThanOrEqual(space)
+})
 
 test('a port out of sight earns its average, pays its hands and earns its stamps', () => {
   const { game, port } = working(3, middling, 300)
@@ -133,3 +194,19 @@ test('a rush job left behind is still won or lost, once', () => {
   rest(game, quiet, 900)
   expect(port.urgent).toBeNull()
 })
+
+test('the same save plays out the same, whatever the waves do', () => {
+  const play = (waves: () => number) => {
+    reseed(31)
+    const { game, port } = sim((game: Game) => finished(game.ports[0]))
+    const terminal = new Terminal(game, port, { height: waves, disturb: () => {} } as unknown as Water)
+    for (let t = 0; t < 400 * 30; t++) {
+      game.tick(1 / 30)
+      terminal.update(1 / 30)
+    }
+    return [port.money, port.stats, chance()]
+  }
+  const still = play(() => 0)
+  let turn = 0
+  expect(play(() => 0.012 * Math.sin(turn++ * 1.7))).toEqual(still)
+}, 90000)

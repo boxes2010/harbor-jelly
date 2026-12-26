@@ -4,18 +4,13 @@ import { BOX, stretch, strand } from '../kit'
 import { YARD_CRANE, gantryFrame, spreader, trolley } from '../models/cranes'
 import { C } from '../style'
 import { BAY_Z, GROUND_Y } from './layout'
+import { YARD_LIFT, glide as ease } from './motion'
 
 const GIRDER_Y = YARD_CRANE.girder
-const CARRY_Y = GROUND_Y + 0.42
+export const CARRY_Y = GROUND_Y + 0.42
 const GRIP = BOX.h / 2 + 0.006
-// The best speed of the first yard cranes. Past it, pulling up and digging get quicker too.
-const USUAL_SPEED = 1.8
 
-function glide(current: number, target: number, maxSpeed: number, dt: number, brisk = 1): number {
-  const diff = target - current
-  const step = Math.min(maxSpeed, (Math.abs(diff) * 10 + 0.1) * brisk) * dt
-  return Math.abs(diff) <= step ? target : current + Math.sign(diff) * step
-}
+const glide = (current: number, target: number, maxSpeed: number, dt: number, brisk = 1) => ease(YARD_LIFT, current, target, maxSpeed, dt, brisk)
 
 // One move of a box, or of a few stacked together, between a vehicle and a stack. Positions are those of the top
 // box, and are read late, because the stack may change while the lift waits its turn.
@@ -77,7 +72,7 @@ export class Gantry {
   }
 
   private get brisk(): number {
-    return Math.max(1, this.speed / USUAL_SPEED)
+    return Math.max(1, this.speed / YARD_LIFT.usual)
   }
 
   // Lifts waiting or under way.
@@ -90,14 +85,14 @@ export class Gantry {
   }
 
   private travel(p: THREE.Vector3): boolean {
-    this.x = glide(this.x, p.x, 0.5 * this.speed, this.dt, this.brisk)
-    this.tz = glide(this.tz, p.z, 1.1 * this.speed, this.dt, this.brisk)
+    this.x = glide(this.x, p.x, YARD_LIFT.run * this.speed, this.dt, this.brisk)
+    this.tz = glide(this.tz, p.z, YARD_LIFT.trolley * this.speed, this.dt, this.brisk)
     this.hoist(this.carry)
     return this.x === p.x && this.tz === p.z
   }
 
   private hoist(y: number): boolean {
-    this.sy = glide(this.sy, y, 0.7 * this.speed, this.dt, this.brisk)
+    this.sy = glide(this.sy, y, YARD_LIFT.hoist * this.speed, this.dt, this.brisk)
     return this.sy === y
   }
 

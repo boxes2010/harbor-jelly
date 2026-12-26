@@ -45,6 +45,8 @@ export class Quiet {
   private view: Outlook
   private reckoned: number
   private log: Log | null = null
+  // Imports in the yard. Only where the gate cannot keep up do they matter: they pile up until there is no room to land any more.
+  private stock: number
   private owing = 0
   private payClock = 0
   // Parts of ships and boxes that do not make a whole one yet.
@@ -58,8 +60,10 @@ export class Quiet {
   constructor(private game: Game, readonly port: Port, left?: Scene) {
     // A port that has never been opened has nobody at their posts yet.
     port.settle()
-    this.view = outlook(game, port)
-    this.reckoned = game.time
+    this.stock = port.yardImports
+    this.view = outlook(game, port, this.stock)
+    // Not every port in the same breath.
+    this.reckoned = game.time - (hash(port.def.id) % RECKON)
     if (left) this.note(left)
     else if (port.urgent) this.note({ ships: [], queue: [{ ...port.urgent, arrivedAt: game.time }], due: [], imports: 0, exports: 0 })
   }
@@ -106,7 +110,7 @@ export class Quiet {
   private beat(dt: number): void {
     const { game, port } = this
     if (game.time - this.reckoned >= RECKON) {
-      this.view = outlook(game, port)
+      this.view = outlook(game, port, this.stock)
       this.reckoned = game.time
     }
     port.train(dt)
@@ -119,6 +123,8 @@ export class Quiet {
     // A strike or a storm that the player left behind stops the work here too.
     if (game.time < port.holdUntil) return
     const { view, carry } = this
+    this.stock = view.piling > 0 ? Math.min(view.space, this.stock + view.piling * dt) : view.imports
+    port.yardImports = Math.round(this.stock)
     game.earn(view.pays * dt, port)
     for (const worker of port.workers) if (worker.post) port.credit(worker, view.busy * dt)
     carry.boxes += view.boxes * dt
@@ -241,7 +247,7 @@ export class Quiet {
     if (!log) return this.picture(visit)
     return {
       ships: log.ships.map(({ berth, call, done }) => ({ berth, call, done })), queue: log.queue, due: [...log.due],
-      imports: port.stats.boxes ? view.imports : port.yardImports, exports: port.stats.boxes ? view.exports : port.yardExports,
+      imports: port.yardImports, exports: port.stats.boxes ? view.exports : port.yardExports,
     }
   }
 
@@ -255,7 +261,7 @@ export class Quiet {
     const scene: Scene = { ships: [], queue: [], due: [], imports: 0, exports: 0 }
     // A port where nothing has ever happened opens empty.
     if (!port.stats.boxes) return { ...scene, imports: port.yardImports, exports: port.yardExports }
-    Object.assign(scene, { imports: view.imports, exports: view.exports })
+    Object.assign(scene, { imports: Math.round(this.stock), exports: view.exports })
     let here = 0
     for (let share = (which + roll()) / PICTURES; here < view.crowd.length - 1 && (share -= view.crowd[here]) > 0;) here++
     const berths = port.quays.filter((berth) => port.cranes[berth] > 0)

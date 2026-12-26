@@ -5,6 +5,7 @@ import { C } from '../style'
 import {
   APRON_Z, BAY_Z, DECK_LOCAL_Y, GATE_OUT, GROUND_Y, LANE_EAST, LANE_WEST, TOWN_OUT_Z, TRUCK_SPAWN_X,
 } from './layout'
+import { ROLL } from './motion'
 import { random } from './random'
 import { AISLES, AISLE_TURN, type StackRef, type Stored } from './yard'
 
@@ -18,9 +19,8 @@ interface Rect { x0: number; x1: number; z0: number; z1: number }
 const PLACE_Z: Record<Place, number> = { bay: BAY_Z, quay: APRON_Z }
 // Half the length and width of a vehicle, and the room kept between two of them.
 const HALF = 0.15
-// Where the town's road is clear of the gate, and how much faster traffic goes on it.
-const OPEN_ROAD = GATE_OUT.to + 0.9
-const OPEN_PACE = 1.9
+// Where the town's road is clear of the gate.
+export const OPEN_ROAD = GATE_OUT.to + 0.9
 const WIDE = 0.043
 const GAP = 0.03
 // Two vehicles need their places at least this far apart.
@@ -76,11 +76,14 @@ function length(x: number, z: number, legs: Leg[]): number {
   return sum
 }
 
-// How far a tractor drives to take a box from under a quay crane to a bay by the stacks and come back.
-// The loop is one-way, so this is not simply twice the distance between them.
+// How far a tractor drives to take a box from under a quay crane to a bay by the stacks, and to come back.
+// The loop is one-way, so the two are not the same.
+export function drives(quayX: number, bayX: number, shut: (x: number) => boolean): [out: number, back: number] {
+  return [length(quayX, APRON_Z, round(quayX, APRON_Z, bayX, LANE_WEST, shut)), length(bayX, BAY_Z, round(bayX, BAY_Z, quayX, LANE_EAST, shut))]
+}
 export function tour(quayX: number, bayX: number, shut: (x: number) => boolean): number {
-  return length(quayX, APRON_Z, round(quayX, APRON_Z, bayX, LANE_WEST, shut))
-    + length(bayX, BAY_Z, round(bayX, BAY_Z, quayX, LANE_EAST, shut))
+  const [out, back] = drives(quayX, bayX, shut)
+  return out + back
 }
 
 export class Vehicle {
@@ -118,7 +121,7 @@ export class Vehicle {
 
   // The most ground it can cover in a second from where it is.
   get reach(): number {
-    return this.speed * (this.x > OPEN_ROAD - 1 ? OPEN_PACE : 1)
+    return this.speed * (this.x > OPEN_ROAD - 1 ? ROLL.open : 1)
   }
 
   get x(): number {
@@ -248,7 +251,7 @@ export class Vehicle {
   // Returns true once it has arrived.
   protected drive(dt: number): boolean {
     // On the open road through the town there is nothing to slow down for.
-    let budget = this.speed * dt * (this.group.position.x > OPEN_ROAD ? OPEN_PACE : 1)
+    let budget = this.speed * dt * (this.group.position.x > OPEN_ROAD ? ROLL.open : 1)
     const p = this.group.position
     const before = p.x + p.z
     const held = this.blocker

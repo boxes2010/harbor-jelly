@@ -245,9 +245,13 @@ Desktop idle game about managing a container port. It runs as a strip along the 
 - Only the port on screen is simulated (`World.terminal` in `src/main.ts`). Every other owned port is a `Quiet` (`src/sim/quiet.ts`): numbers
   alone, no positions and no models, so that fifty ports cost what one does. The user decided this. It earns by the averages of
   `src/sim/outlook.ts`, which works out from a port's levels, lines and hands how many ships lie at its berths, how long they stay, how many wait
-  and what it all pays, in a fraction of a millisecond. Its constants (`FIT`) were fitted to 142 ports of every size run without a window:
-  half come within 6% of what the port really takes, four in five within 20%, with no lean either way. Ports on the edge of having too many
-  ships are the worst. After a change to how fast cranes, tractors, the yard or the gate work, fit them again; `test/quiet.test.ts` compares three ports.
+  and what it all pays, in a few milliseconds once a minute. The user wants this to be laws and not a curve through measurements. So how long each job
+  takes is worked out (`src/sim/rates.ts`) from the speeds and distances the machines themselves run by (`src/sim/motion.ts`): change
+  them there and nowhere else. Only how things get in each other's way is measured, the twelve numbers of `FIT`. They were fitted to 142
+  ordinary ports run without a window: half come within 5% of what the port really takes, 134 within 20%. Of 59 lopsided ones (one thing
+  at its most or least), which were not used for the fitting, 55 come within 20% and the worst is 28% off. Ports on the edge of having too
+  many ships are the hardest. `test/quiet.test.ts` compares some of each.
+- Behind a gate that is too slow nothing seems wrong until the yard is full of imports. A resting port therefore keeps count of them (`Quiet.stock`).
 - A port opens on one of four likely pictures (`Quiet.picture`), built by calculation from the same outlook and a seed, never captured from a
   running port. For one round of ships after it is left, a port keeps a list of who lies where and how long they have to go (`Quiet.follow`), and
   opens on that instead. `Terminal.leave` and the `scene` given to its constructor are the way out and in; `rehearse` gets the machines moving behind the sheet with
@@ -256,7 +260,9 @@ Desktop idle game about managing a container port. It runs as a strip along the 
   port can earn or lose has to be put in `outlook.ts` as well, or it stops when the player looks away.
   `PORTS` in `game.ts` lists the ports, their lines, their rules and their scenery look (`harbor.ts`).
   The hour of the day is the simulation's (`src/sim/clock.ts`): trucks keep to it.
-- Chance in the simulation comes only from `src/sim/random.ts`, never `Math.random`, so a seeded run repeats exactly.
+- Chance in the simulation comes only from `src/sim/random.ts`, never `Math.random`, so a seeded run repeats exactly. The game goes on in steps
+  of one length (`STEP` in `main.ts`), in sight or out of it, and where the dice stand is saved. Nothing the simulation waits for may hang on
+  what is only drawn: cranes work to still water (`Ship.topPos`) and merely draw themselves on the waves (`Ship.bob`).
 - The land ends at the back in one straight line, `LAND_Z0`: the town, the terrace behind the yard (`src/terrace.ts`) and the goods yard all
   reach it. A town's own measures lie `TOWN_BACK` further back than the world's, which is why saved places (`Thing.at`) still hold.
 - The road is one straight strip with a lane each way (`ROAD` in `layout.ts`, drawn by `carriageway` in `src/road.ts`), between the stacks and

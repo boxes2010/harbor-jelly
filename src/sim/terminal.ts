@@ -26,7 +26,9 @@ import { Ship, berthZ, type Call } from './ship'
 import { Tug, type Station } from './tug'
 import { BAY_PITCH, Carrier, Truck, tour, type Spot, type Vehicle } from './vehicles'
 import { YARD, Yard, YARD_SIZE, type StackRef, type Stored } from './yard'
+import { ROLL, SAIL, YARD_LIFT } from './motion'
 import { random } from './random'
+import { riseOf } from './rates'
 
 // Ships with no contract ask for a berth now and then. A request stands for a while, then goes elsewhere.
 export const ASKING = { gap: [150, 300], stands: 150, most: 2 }
@@ -54,10 +56,6 @@ const ERRANDS: Record<CargoId, string[]> = {
   food: ['flowers for a wedding', 'ice cream for a heatwave', 'lobsters for a banquet', 'strawberries for the tennis'],
   machines: ['pumps for a flooded town', 'a big wheel for the harbour fair', 'a mirror for a new telescope', 'generators for a hospital'],
 }
-// The road to the far end of the yard is long: a lane keeps this many trucks on it at once.
-const TRUCKS_PER_LANE = 5
-const DIG_TIME = 1.5
-const STARVE_LIMIT = 8
 const FADE = 90
 const POP_TIME = 0.45
 const BOOTH_PITCH = 0.125
@@ -282,6 +280,8 @@ export class Terminal {
       this.barriers.push({ arm: gate.getObjectByName('arm')!, x, z: lane })
     }
     this.luck = (game.ports.indexOf(port) + 1) * 7919
+    // Only a tide ever moves it.
+    water.level = 0
     this.nextAsk = ASKING.gap[1]
     // A rush job the game was closed on starts over, with her whole time to run.
     if (port.urgent && !scene) this.queue.push({ ...port.urgent, arrivedAt: game.time })
@@ -1065,7 +1065,7 @@ export class Terminal {
     for (const carrier of this.carriers) {
       const driver = this.hands.get(carrier)
       carrier.manned = driver !== undefined
-      carrier.speed = 1.4 * (1 + STEP.tractor * levels.carrierSpeed) * (driver ? pace(driver, 'tractor') : 1) * vigour
+      carrier.speed = ROLL.tractor * (1 + STEP.tractor * levels.carrierSpeed) * (driver ? pace(driver, 'tractor') : 1) * vigour
       if (carrier.restyle(tractorTier)) this.appear(carrier.group, false)
     }
     // Past the third there is no room for more tugs: the ones there are get stronger.
@@ -1100,9 +1100,7 @@ export class Terminal {
 
   // How much taller than the first ones the quay cranes have to stand.
   private get reach(): number {
-    const { levels } = this.port
-    const deck = deckOf(deepest(levels.dredge)) + deepest(levels.dredge).tiers * BOX.h
-    return Math.max(0, Math.round((deck + BOX.h * (1 + levels.spreader) + FIRST_CRANES.air - FIRST_CRANES.carry) * 100) / 100)
+    return riseOf(this.port.levels)
   }
 
   // The most boxes a tractor takes on one trip, and a quay crane and a yard crane on one lift.
@@ -1693,7 +1691,7 @@ export class Terminal {
     if (work) return ship.stage === 'work' && ship.progress >= work.need && (work.built === true || ship.lift < 1e-3)
     if (ship.stage !== 'work' || ship.importsLeft > 0 || ship.pendingLoads > 0) return false
     if (this.cranes.some((c) => c.task?.ship === ship || (c.next && this.ships[c.berth] === ship))) return false
-    return ship.loaded >= ship.loadTarget || ship.starved > STARVE_LIMIT
+    return ship.loaded >= ship.loadTarget || ship.starved > SAIL.starve
   }
 
   // A ship is judged, and its bonus paid, as it lets go of the quay.
@@ -1864,6 +1862,9 @@ export class Terminal {
   // Sends a tractor for the next exports while the crane is still busy, where the port plans that far ahead.
   private callAhead(crane: Crane, ship: Ship): void {
     if (!this.port.levels.dispatch || crane.next || ship.importsLeft > 0) return
+    // Not while another crane over her still holds a box with no tractor coming for it. With the last tractor sent for exports the two
+    // would wait for each other for good: this crane for the other to move out of its way, and the other for the tractor.
+    if (this.cranes.some(({ task }) => task?.ship === ship && task.kind === 'unload' && !task.carrier)) return
     const count = Math.min(this.capacity.trip, ship.loadTarget - ship.loaded - ship.pendingLoads)
     if (count <= 0) return
     const carrier = this.idleCarrier(crane.x)
@@ -1961,7 +1962,7 @@ export class Terminal {
     return lifts.map((group, i) => ({
       from: () => yard.posOf(group[0].ref, group[0].box),
       to: () => vehicle.deckWorld(vehicle.cargo.length + group.length - 1),
-      dig: () => DIG_TIME * yard.above(group[0].ref, group[0].box),
+      dig: () => YARD_LIFT.dig * yard.above(group[0].ref, group[0].box),
       pick: () => group.map(({ ref, box }) => {
         yard.extract(ref, box)
         return this.pool.get(box.color)
@@ -1992,7 +1993,7 @@ export class Terminal {
     const slow = (g.time < port.gateSlowUntil ? 2 : 1) / (this.rush ? port.def.rules!.rush!.crawl : 1)
     this.gateClock += dt
     if (!lanes || this.gateClock < (GATE_INTERVAL * slow) / this.hustle / port.vigour(g.time) / clerks.reduce((sum, clerk) => sum + pace(clerk, 'gate'), 0)) return
-    if (this.trucks.filter((t) => t.active).length >= lanes * TRUCKS_PER_LANE) return
+    if (this.trucks.filter((t) => t.active).length >= lanes * ROLL.perLane) return
 
     let wanted = 0
     for (const id of port.contracts) wanted += port.contract(id).load * 1.5
@@ -2043,7 +2044,7 @@ export class Terminal {
         return state === 2
       }
     }
-    t.speed = 1.2 * this.hustle
+    t.speed = ROLL.lorry * this.hustle
     t.place(TRUCK_SPAWN_X, TOWN_IN_Z, Math.PI)
     const stopX = GATE_STOP_X + BOOTH_STOP - lane * BOOTH_PITCH
     const steps = [
@@ -2052,7 +2053,7 @@ export class Terminal {
       t.trip(() => t.follow([
         { x: GATE_X + 0.7, z: TOWN_IN_Z }, { x: GATE_X, z: TOWN_IN_Z, chain: true }, { x: GATE_X, z: BAY_Z }, { x: stopX, z: BAY_Z },
       ])),
-      t.wait(() => 1.2 / this.hustle),
+      t.wait(() => ROLL.booth / this.hustle),
     ]
     if (drop) {
       for (const _ of drop) t.mount(this.pool.get(this.anyBox()))

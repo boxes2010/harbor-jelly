@@ -6,6 +6,11 @@ export function reseed(seed: number): void {
   state = seed >>> 0
 }
 
+// Where the dice stand. It is saved with the game, so that a save plays on the same way every time.
+export function chance(): number {
+  return state
+}
+
 export function random(): number {
   state = (state + 0x6d2b79f5) >>> 0
   let t = state
