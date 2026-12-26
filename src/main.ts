@@ -5,7 +5,7 @@ import { builtinAOContext, mrt, normalView, pass, screenUV } from 'three/tsl'
 import { Fx, WINDFALL } from './fx'
 import { buildHarbor, type Harbor } from './harbor'
 import { artOf, type Art } from './malaga/art'
-import { BLOCK, smooth } from './kit'
+import { BLOCK, discard, smooth } from './kit'
 import { Life } from './life'
 import { Events } from './sim/events'
 import { WARES, type WareId } from './sim/wares'
@@ -21,6 +21,7 @@ import { SMALL } from './gleam'
 import { BANK } from './seabed'
 import { LIGHT } from './style'
 import { PANEL, UI, type Look } from './ui'
+import { forgetShores } from './shore'
 import { Water } from './water'
 import { city } from './city'
 import { CATS, LEVELS, LEVEL_KINDS, SIGHTS, SIGHT_STAGES, thing } from './sim/city'
@@ -39,6 +40,12 @@ const WEST = BLOCK.x0 - VIEW.margin
 const ENDS = { town: 2.5, goods: -9.5, wider: 0.32, water: 0.55 }
 const FULL_WIDTH = BLOCK.x1 - BLOCK.x0 + VIEW.margin * 2
 const WIPE_HALF = 300
+// How many ports keep their scenery: the one on screen and the last one visited. The others only work.
+const DRESSED = 2
+// How many of the last ports keep the country round them, which is lighter but slow to make.
+const REMEMBERED = 5
+// While nobody can see the strip the game goes on without pictures, this often (in milliseconds) and for this long at most each time.
+const UNSEEN = { every: 250, budget: 150 }
 const params = new URLSearchParams(location.search)
 // ?zoom=<n> brings the close view n times nearer, for looking at models.
 const zoom = Number(params.get('zoom') ?? 1)
@@ -208,7 +215,8 @@ interface World {
   water: Water
   life: Life
   art: Art | null
-  harbor: Harbor
+  // Everything that only stands there. Null while the port is out of sight, for it is by far the heaviest part.
+  harbor: Harbor | null
   terminal: Terminal
   // What is drawn many at a time: the machines, the trucks on the road (which are cut off at the tunnel) and the gulls.
   crowds: Crowd[]
@@ -221,12 +229,9 @@ function open(port: Port): World {
   const art = artOf(port.def.id)
   const water = new Water(art?.water)
   const life = new Life(art)
-  const harbor = buildHarbor(port.def)
   const terminal = new Terminal(game, port, water)
-  harbor.town.grow(port.scenery)
-  terminal.townPart = (place, step) => harbor.town.part(place, step)
   const root = new THREE.Group()
-  root.add(harbor.group, terminal.group, water.mesh, life.group)
+  root.add(terminal.group, water.mesh, life.group)
   const onScreen = () => fx.enabled && game.port === port
   terminal.onPay = (at, amount) => onScreen() && fx.earn(at, amount)
   terminal.onLoss = (at, amount) => onScreen() && fx.dropped(at, amount)
@@ -244,16 +249,40 @@ function open(port: Port): World {
     fx.stamp(at, document.getElementById('permits')!, () => ui.stamped())
     if (game.sound && bonus > 0) (bonus >= WINDFALL ? windfall : payout)()
   }
-  const world: World = { port, root, water, life, art, harbor, terminal, crowds: [terminal.group, terminal.roadside, life.group].map((group) => new Crowd(group)), grown: { ...port.scenery } }
+  const world: World = { port, root, water, life, art, harbor: null, terminal, crowds: [terminal.group, terminal.roadside, life.group].map((group) => new Crowd(group)), grown: { ...port.scenery } }
   worlds.push(world)
   return world
 }
 const worldOf = (port: Port) => worlds.find((world) => world.port === port)!
+// The last ports visited, the latest first.
+let lately: World[] = []
+function dress(world: World): void {
+  if (world.harbor) return
+  const harbor = buildHarbor(world.port.def)
+  world.grown = { ...world.port.scenery }
+  harbor.town.grow(world.grown)
+  world.terminal.townPart = (place, step) => harbor.town.part(place, step)
+  world.root.add(harbor.group)
+  world.harbor = harbor
+}
+function strip(world: World): void {
+  if (!world.harbor) return
+  discard(world.harbor.group)
+  world.harbor = null
+  world.terminal.townPart = () => null
+  if (world.port.city) city.leave()
+}
 // The others are taken out of the scene altogether, or finding out where everything in them stands would take longer than
 // drawing the one that is shown.
 function show(): void {
+  const here = worldOf(game.port)
+  dress(here)
+  lately = [here, ...lately.filter((world) => world !== here)].slice(0, REMEMBERED)
+  for (const world of worlds) if (!lately.slice(0, DRESSED).includes(world)) strip(world)
+  forgetShores(lately.map(({ port }) => port.def.look))
+  sky.forget(lately.map(({ port, art }) => art ?? port.def.look))
   for (const world of worlds) {
-    if (world.port === game.port) scene.add(world.root)
+    if (world === here) scene.add(world.root)
     else world.root.removeFromParent()
   }
   hush(false)
@@ -330,6 +359,7 @@ function scenery(dt: number, played = dt): void {
   time += dt
   const speed = dt > 0 ? played / dt : 1
   const here = worldOf(game.port)
+  const harbor = here.harbor!
   // Days that pass in seconds would only flicker, so the sky is held at noon.
   const racing = game.speed >= 100
   // A storm is the game's doing. All other weather is only scenery, and each port has its own.
@@ -349,10 +379,10 @@ function scenery(dt: number, played = dt): void {
   }
   here.water.update(dt)
   here.water.dredge(here.terminal.depth)
-  here.harbor.dredge(here.terminal.depth)
-  here.harbor.far.visible = overlooks(BANK.shore, 0.4)
+  harbor.dredge(here.terminal.depth)
+  harbor.far.visible = overlooks(BANK.shore, 0.4)
   here.life.update(dt, sky.night)
-  const { town } = here.harbor
+  const { town } = harbor
   const steps = here.port.scenery
   const news = [...TOWN, ...GOODS].find(({ id }) => here.grown[id] !== steps[id])
   if (news) {
@@ -371,7 +401,7 @@ function scenery(dt: number, played = dt): void {
   town.beam.update(dt * hurry(speed))
   town.lamp.rotation.y += dt * 0.9
   for (const spinner of town.spinners) spinner.object.rotation.z += dt * spinner.speed
-  for (const f of [...here.harbor.floaters, ...town.floaters]) {
+  for (const f of [...harbor.floaters, ...town.floaters]) {
     const h = here.water.height(f.x, f.z)
     f.object.position.set(f.x, h, f.z)
     f.object.rotation.z = Math.atan2(here.water.height(f.x + f.span, f.z) - here.water.height(f.x - f.span, f.z), f.span * 2)
@@ -537,13 +567,29 @@ function travel(index: number): void {
   wipe.classList.remove('run')
   void wipe.offsetWidth
   wipe.classList.add('run')
-  setTimeout(() => {
+  setTimeout(async () => {
+    // The sheet stays where it covers everything until the scenery is up and has been drawn once.
+    paper = wipe.getAnimations()[0] ?? null
+    if (paper) {
+      paper.pause()
+      paper.currentTime = WIPE_HALF
+      await Promise.race([paper.ready, new Promise((done) => setTimeout(done, 100))])
+    }
     game.active = index
     show()
     ui.portChanged()
     game.save()
-    travelling = false
+    covered = 2
   }, WIPE_HALF)
+}
+// The sheet while it is held, and how many pictures are still to be drawn under it.
+let paper: Animation | null = null
+let covered = 0
+function uncover(): void {
+  if (!covered || --covered) return
+  paper?.play()
+  paper = null
+  travelling = false
 }
 
 // Whether there is a step left to zoom in (1) or out (-1). Out goes as far as the whole port.
@@ -565,6 +611,8 @@ const ui = new UI(game, events, fx, {
     if (!game.begin(port)) return
     for (const world of worlds.filter(({ port: other }) => !game.owned.includes(other))) {
       scene.remove(world.root)
+      strip(world)
+      lately = lately.filter((one) => one !== world)
       worlds.splice(worlds.indexOf(world), 1)
     }
     if (!worlds.some((world) => world.port === port)) open(port)
@@ -642,6 +690,38 @@ if (perf) Object.assign(window, { harbor: { THREE, scene, renderer, camera, worl
 let last = performance.now()
 // The time of day at the last frame. The frame clock may stand still while the computer sleeps, but this does not.
 let seen = Date.now()
+// Counts what went by since the last look at the clock. Time in which nothing ran at all, because the computer slept, counts
+// as the game being closed. Returns the seconds that are still to be played.
+function catchUp(): number {
+  const gone = (Date.now() - seen) / 1000
+  seen = Date.now()
+  game.absence(gone)
+  if (!game.awayNote) return gone
+  events.announce(game.awayNote)
+  save()
+  return 0
+}
+// While the strip is out of sight (the screen is locked, or another program fills it) nothing is drawn and no frames come. The
+// port works on all the same, in the same steps, to the beat of a clock of its own, since a hidden page's timers are slowed down.
+let owed = 0
+let beat: Worker | null = null
+function unseen(): void {
+  owed = Math.min(60, owed + catchUp())
+  owed -= rush(owed * game.speed, UNSEEN.budget) / game.speed
+  // Racing falls short of what is asked, as it does in sight.
+  if (game.speed > 1) owed = 0
+  ui.refresh()
+}
+function watch(): void {
+  beat?.terminate()
+  beat = null
+  owed = 0
+  if (!document.hidden) return
+  beat = new Worker(URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${UNSEEN.every})`])))
+  beat.onmessage = unseen
+}
+document.addEventListener('visibilitychange', watch)
+watch()
 renderer.setAnimationLoop((now) => {
   const elapsed = (now - last) / 1000
   // Thirty pictures a second is plenty for ships and cranes, but not for the whole view going by.
@@ -649,14 +729,7 @@ renderer.setAnimationLoop((now) => {
   last = now
   const began = performance.now()
   perf?.begin()
-  // Time with no frames at all, because the computer slept or the strip was hidden, counts as the game being closed.
-  const gone = (Date.now() - seen) / 1000
-  seen = Date.now()
-  game.absence(gone)
-  if (game.awayNote) {
-    events.announce(game.awayNote)
-    save()
-  }
+  catchUp()
   const moment = Math.min(elapsed, 0.05)
   if (game.speed === 1) {
     if (step(moment)) save()
@@ -684,6 +757,7 @@ renderer.setAnimationLoop((now) => {
   approach(calm ? 1 : 1 - Math.exp(-elapsed * 6.5))
   perf?.mark('ui')
   draw()
+  uncover()
   perf?.mark('draw')
   perf?.end()
   if (!moving && game.speed === 1) sharpness.frame(elapsed, (performance.now() - began) / 1000)

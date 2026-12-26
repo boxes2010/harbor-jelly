@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu'
 import {
   BLOCK, FOOT, QUAY_TOP, QUAY_Z, SEABED, TERMINAL_X1, TOWN_FRONT, TOWN_Z0,
-  ball, bar, bulb, chip, cone, cyl, fuse, glow, hull, mat, pane, prism, rand, rbox, slab,
+  ball, bar, bulb, chip, cone, cyl, fuse, glow, hull, mat, pane, prism, rand, rbox, slab, discard,
 } from '../kit'
 import { Beam, gleam } from '../gleam'
 import { mill } from './mill'
@@ -82,7 +82,7 @@ export class Town {
     const fresh = news ? this.steps.get(`${news}${levels[news]}`) : undefined
     const still = new THREE.Group()
     for (const one of here) if (one !== fresh) still.add(one.still)
-    for (const mesh of this.joined.children) (mesh as THREE.Mesh).geometry.dispose()
+    discard(this.joined)
     this.joined = fuse(still, LENGTHS)
     const shine = gleam(this.joined, { floor: QUAY_TOP })
     if (shine) this.joined.add(shine)

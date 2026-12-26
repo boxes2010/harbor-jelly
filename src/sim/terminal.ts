@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BLOCK, BOX, GOODS_Z0, QUAY_TOP, TERMINAL_X0, TERMINAL_X1, TOWN_Z0, rbox } from '../kit'
+import { BLOCK, BOX, GOODS_Z0, QUAY_TOP, TERMINAL_X0, TERMINAL_X1, TOWN_Z0, discard, rbox } from '../kit'
 import { DRIVES, GANTRIES } from '../models/cranes'
 import { BOOTHS, RIGS, TRACTORS, barrier, booth, docker, signalMast } from '../models/vehicles'
 import { C } from '../style'
@@ -1090,8 +1090,7 @@ export class Terminal {
         ? [offer.id, port.where(offer), port.levels[offer.id], port.levels.dredge, built].join() : ''
     if (key !== this.previewKey) {
       this.previewKey = key
-      this.ghosts.clear()
-      for (const rim of this.rims) rim.removeFromParent()
+      for (const ghost of [...this.ghosts.children, ...this.rims]) discard(ghost, true)
       this.rims = []
       this.spot = null
       if (key.startsWith('plan')) {
@@ -1108,8 +1107,7 @@ export class Terminal {
     const markKey = this.marked ? [JSON.stringify(this.marked), built].join() : ''
     if (markKey !== this.markKey) {
       this.markKey = markKey
-      this.pads.clear()
-      for (const rim of this.markRims) rim.removeFromParent()
+      for (const pad of [...this.pads.children, ...this.markRims]) discard(pad, true)
       this.markRims = []
       if (this.marked) this.drawMark(this.marked)
     }

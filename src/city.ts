@@ -3,7 +3,7 @@
 import * as THREE from 'three/webgpu'
 import { CLOSE, ICONS, LOCK, NEXT } from './icons'
 import { gleam } from './gleam'
-import { fuse } from './kit'
+import { discard, fuse } from './kit'
 import { EXTRAS } from './malaga/extras'
 import { CATALOG, build, designOf, type KindId, type Paint } from './malaga/catalog'
 import { LAMPS } from './malaga/streets'
@@ -111,6 +111,8 @@ const spotOf = (item: Thing): Spot => (item.at ? [item.at[0], item.kind === 'boa
 const movable = ({ kind, style }: Thing): boolean => kind !== 'lamps' && kind !== 'promenade' && style !== 'farola'
 interface Ground { x0: number; x1: number; z0: number; z1: number }
 const ROAD_MIDDLE = -0.3
+// How many models that are not on show are kept, for going back and forth between styles.
+const SPARE = 16
 const overlap = (a: Ground, b: Ground, slack = 0.03): boolean => a.x0 < b.x1 - slack && b.x0 < a.x1 - slack && a.z0 < b.z1 - slack && b.z0 < a.z1 - slack
 
 export interface CityHooks {
@@ -204,8 +206,7 @@ class City {
     this.built = this.city
     this.item = null
     this.near = null
-    for (const { root } of this.holders.values()) this.group.remove(root)
-    this.holders.clear()
+    this.clear()
     // A design that is gone from the game leaves its plot to another.
     this.built.things = this.built.things.filter(({ kind, style }) => CATALOG.some(({ id, designs }) => id === kind && designs.some((one) => one.id === style)))
     for (const kind of LEVEL_KINDS) this.fill(kind)
@@ -213,6 +214,30 @@ class City {
     const late = ({ kind }: Thing) => (kind === 'sights' ? 2 : kind === 'cats' ? 1 : 0)
     this.queue = [...this.items].sort((a, b) => late(a) - late(b))
     if (this.shown) this.render()
+  }
+
+  // Takes everything down and lets go of it. The town goes up again, a few things a frame, when the port is next on screen.
+  leave(): void {
+    if (!this.built) return
+    this.attempt(null)
+    this.clear()
+    for (const model of this.models.values()) discard(model)
+    this.models.clear()
+    this.queue = []
+    this.item = this.near = this.built = null
+  }
+  private clear(): void {
+    for (const { root } of this.holders.values()) this.group.remove(root)
+    this.holders.clear()
+  }
+  // Styles that were tried on and not kept would pile up: of what is not on show, only the last few are held ready.
+  private prune(): void {
+    const shown = new Set([...this.holders.values()].map(({ key }) => key))
+    const idle = [...this.models].filter(([key]) => !shown.has(key))
+    for (const [key, model] of idle.slice(0, Math.max(0, idle.length - SPARE))) {
+      discard(model)
+      this.models.delete(key)
+    }
   }
 
   private model(item: Thing): { key: string; make: () => THREE.Group } {
@@ -289,6 +314,7 @@ class City {
       holder.key = key
       holder.root.clear()
       holder.root.add(make())
+      this.prune()
     }
     if (this.lifted !== item) holder.root.position.set(...spotOf(item))
     if (fresh) holder.rise = 0

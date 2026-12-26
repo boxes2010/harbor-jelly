@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu'
 import { attribute, color, float, fog, instanceIndex, mix, normalView, positionLocal, positionViewDirection, positionWorld, screenUV, smoothstep, time, uniform, userData, varying, vec3, vertexColor } from 'three/tsl'
 import { AIR, SMALL } from './gleam'
 import { HORIZONS } from './horizon'
-import { BLOCK, QUAY_Z, TOWN_Z0, nightfall, rand, smooth } from './kit'
+import { BLOCK, QUAY_Z, TOWN_Z0, discard, nightfall, rand, smooth } from './kit'
 import { artOf, type Art } from './malaga/art'
 import { nightnet, sunnet } from './malaga/art/inlay'
 import { bake, burst, cloud, moonOf, rocket, starShape, sunOf } from './models/heavens'
@@ -346,6 +346,15 @@ export class Sky {
       this.backdrop.add(land)
     }
     return land
+  }
+
+  // Lets go of the land behind every port but these.
+  forget(but: (Look | Art)[]): void {
+    for (const [key, land] of this.lands) {
+      if (but.includes(key)) continue
+      discard(land)
+      this.lands.delete(key)
+    }
   }
 
   // `jump` takes the weather over at once, for a change of port.

@@ -451,6 +451,18 @@ function joined(parts: Part[], painted: boolean): THREE.BufferGeometry {
 // Bakes a finished model that has no moving parts into one mesh, or two if some of it throws no shadow: every painted
 // part, lamp and window goes into the common paint, and only parts of a material of their own (a ship's livery) stay apart.
 // The detail then costs a draw call or two however many pieces went into it. Fused models can be fused again.
+// Lets go of something for good. The renderer keeps hold of everything it has ever drawn until it is told, so taking a model
+// out of the scene frees nothing by itself. `shared` leaves alone the shapes, for a model that others are drawn from as well.
+export function discard(object: THREE.Object3D, shared = false): void {
+  object.removeFromParent()
+  object.traverse((part) => {
+    const mesh = part as THREE.Mesh
+    if (!mesh.geometry) return
+    if (!shared) mesh.geometry.dispose()
+    ;(mesh as unknown as { dispatchEvent: (event: { type: 'dispose' }) => void }).dispatchEvent({ type: 'dispose' })
+  })
+}
+
 // With `cut`, something that runs on past the edge of the screen is made in lengths of about that many units, so that only
 // those in view are drawn.
 export function fuse(source: THREE.Object3D, cut = 0): THREE.Group {

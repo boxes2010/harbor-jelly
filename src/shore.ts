@@ -186,6 +186,10 @@ export function farShore(look: Look, sand: string): { bank: THREE.Group; land: T
   made.set(look, all)
   return { bank: all.bank.clone(), land: all.land.clone() }
 }
+// Lets go of every country that no port on show lies in.
+export function forgetShores(but: Look[]): void {
+  for (const look of made.keys()) if (!but.includes(look)) made.delete(look)
+}
 
 // The coast to either side: the same quay at the west, going over into rocks and trees, and the headland at the east,
 // which the town's road goes into by a tunnel.

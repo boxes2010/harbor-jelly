@@ -120,8 +120,9 @@ function ground(g: THREE.Group, art: Art | null): void {
   }
 }
 
-// A numeral painted on the apron at each berth.
-function numeral(berth: number, lift = 0.001): THREE.Mesh {
+// A numeral painted on the apron at each berth. The same four serve every port.
+const numerals: THREE.MeshStandardMaterial[] = []
+function figure(berth: number): THREE.MeshStandardMaterial {
   const canvas = document.createElement('canvas')
   canvas.width = 256
   canvas.height = 128
@@ -134,10 +135,10 @@ function numeral(berth: number, lift = 0.001): THREE.Mesh {
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   map.anisotropy = 8
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.26, 0.13),
-    new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: FINISH.ground }),
-  )
+  return new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: FINISH.ground })
+}
+function numeral(berth: number, lift = 0.001): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.13), (numerals[berth] ??= figure(berth)))
   mesh.rotation.x = -Math.PI / 2
   mesh.position.set(BERTH_X[berth], QUAY_TOP + lift, -0.15)
   mesh.receiveShadow = true

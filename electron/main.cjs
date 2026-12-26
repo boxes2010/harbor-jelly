@@ -21,7 +21,8 @@ app.whenReady().then(() => {
     skipTaskbar: true,
     alwaysOnTop: true,
     backgroundColor: '#efe6d6',
-    webPreferences: { backgroundThrottling: false },
+    // Left on, so that the page is told when nobody can see it and stops drawing. The port keeps working (`unseen` in main.ts).
+    webPreferences: { backgroundThrottling: true },
   })
   win.setAlwaysOnTop(true, 'floating')
   win.setVisibleOnAllWorkspaces(true)

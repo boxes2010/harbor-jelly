@@ -334,6 +334,12 @@ is not the whole of it: read the `gpu` figure too.
   skips. A new camera or raycaster has to be told which of them it sees.
 - `draw()` in `main.ts` works out where everything stands once a frame. Shadows and contact shading take turns, a frame each, except when
   the view moves or time races. Ports out of sight are simulated but are not in the scene, and `hush()` spares them what is only for the eye.
+- Only the port on screen and the last one visited have their scenery up (`DRESSED`, `dress()` and `strip()` in `main.ts`); `World.harbor`
+  is null for the others, and Málaga's town comes down with it (`City.leave`). Nothing the simulation needs may live there. The country
+  round a port is kept a little longer (`REMEMBERED`). Going back takes up to a second or so, and the sheet that slides across waits for it.
+- When nobody can see the strip (hidden, covered, under a full-screen program) no pictures are drawn, and `unseen()` in `main.ts` plays the
+  game on in the same steps to a clock of its own. So nothing the game depends on may hang on a frame being drawn.
+- Taking a model out of the scene frees nothing: the renderer holds on to it. Let go of it with `discard()` in `kit.ts`.
 - The water looks through itself once (no transmission) and the net of light is a small baked texture. The far shore's town is drawn
   only when the view reaches it.
 - Sharpness follows the machine (`src/sharpness.ts`): 1, 3/4 or 1/2, judged over four seconds and remembered. There is no setting for it.
