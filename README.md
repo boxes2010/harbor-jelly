@@ -13,7 +13,7 @@ the quay, that is where your port is slow.
 You need [Node.js](https://nodejs.org) 22.12 or newer (an even-numbered release).
 
 ```sh
-git clone https://github.com/albyeung/harbor-jelly.git
+git clone https://github.com/boxes2010/harbor-jelly.git
 cd harbor-jelly
 npm install
 npm start
