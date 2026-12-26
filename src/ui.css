@@ -102,7 +102,15 @@ svg { display: block; width: 100%; height: 100%; }
 #rate { font: 800 9.5px/1 var(--font); font-variant-numeric: tabular-nums; color: var(--c-green); }
 #rate:empty { display: none; }
 #rate.down { color: var(--c-signalRed); }
-#cash.bump, #permits.bump, #run.bump { animation: bump 0.28s; }
+#permits.bump, #run.bump { animation: bump 0.28s; }
+/* The cash is bumped by every coin that lands, all day long. So its ring is there from the start and only fades in and out. */
+#cash { position: relative; will-change: transform; }
+#cash::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 2.5px var(--c-signalYellow); opacity: 0; will-change: opacity;
+  pointer-events: none;
+}
+#cash.bump { animation: hop 0.28s; }
+#cash.bump::after { animation: flare 0.28s; }
 #cash.jackpot { animation: jackpot 0.55s; }
 #permits.spent, #crews.spent, #run.spent, #company.spent { animation: spent 0.4s; }
 /* The run of ships on time, and what it adds to the next bonus. */
@@ -546,7 +554,8 @@ svg { display: block; width: 100%; height: 100%; }
 .pop {
   position: absolute; white-space: nowrap; text-align: center; font: 900 13px/1 var(--font); color: var(--c-ink);
   -webkit-text-stroke: 3.5px var(--c-tile); paint-order: stroke fill;
-  animation: rise 1.15s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  /* Painted once and then only moved: outlined letters are dear to paint, and without this they were painted anew at every size they pass through. */
+  will-change: transform, opacity; animation: rise 1.15s cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
 .pop small { display: block; margin-top: 2px; font-size: 10.5px; -webkit-text-stroke-width: 3px; }
 .pop.bonus { font-size: 21px; -webkit-text-stroke-width: 5px; animation-duration: 2s; }
@@ -593,6 +602,8 @@ svg { display: block; width: 100%; height: 100%; }
   100% { opacity: 0; transform: translate(-50%, 40%) scale(1); }
 }
 @keyframes burst { from { opacity: 1; transform: scale(0.2); } to { opacity: 0; transform: scale(1.5); } }
+@keyframes hop { 40% { transform: scale(1.09); } }
+@keyframes flare { 40% { opacity: 1; } }
 @keyframes bump { 40% { transform: scale(1.09); box-shadow: 0 0 0 2.5px var(--c-signalYellow), 0 4px 10px var(--shade); } }
 @keyframes jackpot {
   25% { transform: scale(1.2); box-shadow: 0 0 0 4px var(--c-signalYellow), 0 6px 16px var(--shade); }

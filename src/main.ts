@@ -247,7 +247,7 @@ if (params.has('x')) view.x = Number(params.get('x'))
 // ?up=<n> looks that much further up the picture than usual, or down.
 if (params.has('up')) view.up += Number(params.get('up'))
 
-const fx = new Fx(camera, document.getElementById('fx')!, document.getElementById('spent')!, () => document.querySelector<HTMLElement>('#cash .coin')!)
+const fx = new Fx(camera, document.getElementById('fx')!, document.getElementById('spent')!, document.getElementById('hud')!, () => document.querySelector<HTMLElement>('#cash .coin')!)
 
 // Every port the player runs is a whole diorama of its own. All of them keep working; one is on screen.
 interface World {
@@ -1031,6 +1031,7 @@ renderer.setAnimationLoop((now) => {
   }
   perf?.mark('scene')
   ui.frame(elapsed)
+  fx.frame(elapsed)
   fx.locate(worldOf(game.port).terminal.previewSpot)
   if (pointer && held === null && (pointer !== looked || ++since > 4)) {
     looked = pointer

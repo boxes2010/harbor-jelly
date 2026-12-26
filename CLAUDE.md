@@ -411,6 +411,14 @@ is not the whole of it: read the `gpu` figure too.
 - Sharpness follows the machine (`src/sharpness.ts`): 1, 0.8 or 0.65, lowered after three slow spells of four seconds and tried again within a
   minute, and remembered. There is no setting for it. It once went down to 1/2 and stayed there, which looked hazy close up. When the game
   gets much lighter or heavier give `KEPT` a new name, or players keep what was judged before.
+- What moves over the picture (coins, amounts, the bump of the cash counter) is moved on by `Fx.frame`, once for each picture of the port, and the
+  cash changes eight times a second (`COUNTER`). Anything there that grows or fades all day long has to be painted once and only moved
+  (`will-change: transform`, `opacity`): the amounts were painted afresh at every size they passed through. All that together took a full port from
+  68% of a core to 57%, where having no coins at all takes 56%.
+- Where those 57 go, measured in turns on a quiet machine: 20 for drawing the port, 9 for passes with nothing in them (most of it the contact
+  shading, 6, and the shadows, 3), 5 for handing the picture over, 16 for the game, the scenery and the interface, 9 with the loop standing still.
+  Two things that looked like waste were not: sending five in six of all the values to the chip less often saved under 3, and
+  waking for thirty pictures a second in place of sixty saved nothing.
 - Ropes and wires are one stretched unit cylinder (`strand`). Never build geometry, a material or an `Intl.NumberFormat` in a frame.
 
 ## Visual style (mandatory)

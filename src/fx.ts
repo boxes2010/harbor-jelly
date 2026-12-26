@@ -20,11 +20,35 @@ export class Fx {
   onWindfall: () => void = () => {}
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   private locator = document.createElement('i')
+  // Figures that are being counted up: each is given the time that went by, and says whether it is done.
+  private counts = new Set<(dt: number) => boolean>()
 
-  constructor(private camera: THREE.Camera, private layer: HTMLElement, private front: HTMLElement, private purse: () => HTMLElement) {
+  // `status` is the row the counters are in, which jump when something lands on them.
+  constructor(
+    private camera: THREE.Camera, private layer: HTMLElement, private front: HTMLElement, private status: HTMLElement, private purse: () => HTMLElement,
+  ) {
     this.locator.className = 'locator'
     this.locator.hidden = true
     layer.append(this.locator)
+  }
+
+  // Once for every picture of the port. Left to itself the browser moves these sixty times a second and more, and for each of those has the
+  // whole window put together again, port and all, though the port has only thirty pictures to show. So they are held, and moved on from here.
+  // Things that slide or fade when the player does something (transitions) are over in a moment, and stay the browser's.
+  frame(dt: number): void {
+    for (const count of this.counts) if (count(dt)) this.counts.delete(count)
+    for (const part of [this.layer, this.front, this.status]) {
+      for (const motion of part.getAnimations({ subtree: true })) {
+        if (motion instanceof CSSTransition || motion.playState === 'finished') continue
+        const at = Number(motion.currentTime ?? 0) + dt * 1000
+        // Ending it this way still tells whoever waits for the end.
+        if (at >= Number(motion.effect!.getComputedTiming().endTime)) motion.finish()
+        else {
+          if (motion.playState !== 'paused') motion.pause()
+          motion.currentTime = at
+        }
+      }
+    }
   }
 
   private screen(at: THREE.Vector3): { x: number; y: number } {
@@ -51,13 +75,13 @@ export class Fx {
 
   // Runs a figure up from nothing to its amount.
   private countUp(figure: HTMLElement, amount: number): void {
-    const begun = performance.now()
-    const step = (now: number): void => {
-      const t = Math.min(1, (now - begun) / COUNT_UP)
+    let gone = 0
+    this.counts.add((dt) => {
+      gone += dt * 1000
+      const t = Math.min(1, gone / COUNT_UP)
       figure.textContent = `+${dollars(amount * (1 - (1 - t) ** 3))}`
-      if (t < 1 && figure.isConnected) requestAnimationFrame(step)
-    }
-    requestAnimationFrame(step)
+      return t === 1 || !figure.isConnected
+    })
   }
 
   // One coin, or a permit seal, along a curve that rises first, then sweeps to its target.

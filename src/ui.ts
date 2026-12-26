@@ -128,6 +128,8 @@ const HULL_LENGTH: Record<ClassId, number> = { coaster: 48, feeder: 60, panamax:
 const MAX_PIPS = 8
 // The earning rate beside the cash is measured over this many seconds of play.
 const RATE_SPAN = 120
+// Seconds between two readings of the cash counter while it runs.
+const COUNTER = 0.12
 
 // Made once: looking up how the player writes numbers takes far longer than writing one.
 const figures = new Intl.NumberFormat()
@@ -246,6 +248,7 @@ export class UI {
   private takings: { at: number; sum: number }[] = []
   private run = 0
   private shown: number
+  private turned = COUNTER
   // The permits are put away until they matter: this is how long a stamp that just landed keeps them out.
   private stampsUntil = 0
   // The speed the game is really running at.
@@ -772,6 +775,7 @@ export class UI {
   portChanged(): void {
     // The counters belong to the port on screen: they start from its figures, not roll over from the last one's.
     this.shown = this.game.money
+    this.turned = COUNTER
     this.takings = []
     this.run = this.port.streak
     el('#side section[data-tab=ships]').innerHTML = this.shipsHtml()
@@ -1577,6 +1581,10 @@ export class UI {
     const target = this.game.money - this.fx.inFlight
     const gap = target - this.shown
     this.shown = Math.abs(gap) < 0.6 ? target : this.shown + gap * (1 - Math.exp(-dt * (gap < 0 ? 12 : 8)))
+    // Nobody reads figures that change with every picture, and each change has the row they are in painted again.
+    this.turned += dt
+    if (this.turned < COUNTER) return
+    this.turned = 0
     this.put(el('#money'), this.game.god ? '∞' : dollars(this.shown))
   }
 
