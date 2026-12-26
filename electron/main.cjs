@@ -30,17 +30,23 @@ app.whenReady().then(() => {
     query,
   })
 
+  // The test switches below count their time from when the loading screen has gone.
+  const loaded = new Promise((done) => win.webContents.once('did-finish-load', () => win.webContents.executeJavaScript(
+    "new Promise((done) => { const look = () => (document.getElementById('load') ? setTimeout(look, 50) : done()); look() })",
+  ).then(done, done)))
+  const later = (run, ms) => loaded.then(() => setTimeout(run, ms))
+
   // Test switches: HARBOR_POINT="x,y" moves a real pointer there after 5 s, HARBOR_CLICK="x,y" then clicks.
   const spot = (value) => {
     const [x, y] = value.split(',').map(Number)
     return { x, y }
   }
   if (process.env.HARBOR_POINT) {
-    setTimeout(() => win.webContents.sendInputEvent({ type: 'mouseMove', ...spot(process.env.HARBOR_POINT) }), 5000)
+    later(() => win.webContents.sendInputEvent({ type: 'mouseMove', ...spot(process.env.HARBOR_POINT) }), 5000)
   }
   if (process.env.HARBOR_CLICK) {
     const at = { ...spot(process.env.HARBOR_CLICK), button: 'left', clickCount: 1 }
-    setTimeout(() => {
+    later(() => {
       win.webContents.sendInputEvent({ type: 'mouseMove', ...at })
       win.webContents.sendInputEvent({ type: 'mouseDown', ...at })
       win.webContents.sendInputEvent({ type: 'mouseUp', ...at })
@@ -50,7 +56,7 @@ app.whenReady().then(() => {
   // HARBOR_DRAG="x1,y1,x2,y2" presses at the first point, drags to the second and lets go.
   if (process.env.HARBOR_DRAG) {
     const [x1, y1, x2, y2] = process.env.HARBOR_DRAG.split(',').map(Number)
-    setTimeout(() => {
+    later(() => {
       const send = (event) => win.webContents.sendInputEvent(event)
       send({ type: 'mouseMove', x: x1, y: y1 })
       send({ type: 'mouseDown', x: x1, y: y1, button: 'left', clickCount: 1 })
@@ -66,7 +72,7 @@ app.whenReady().then(() => {
 
   if (shotPath) {
     win.webContents.on('console-message', (e) => console.log('[renderer]', e.message))
-    setTimeout(async () => {
+    later(async () => {
       const image = await win.webContents.capturePage()
       fs.writeFileSync(shotPath, image.toPNG())
       app.quit()

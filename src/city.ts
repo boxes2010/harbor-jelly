@@ -1,12 +1,15 @@
 // The town of a port that has designs of its own: every purchase is a level that opens styles, and everything that stands
 // there can be picked, zoomed in on and dressed as the player likes. What it does for the port is in `sim/city.ts`.
+import { trim } from './trim'
 import * as THREE from 'three/webgpu'
 import { CLOSE, ICONS, LOCK, NEXT } from './icons'
 import { gleam } from './gleam'
-import { discard, fuse } from './kit'
+import { TOWN_BACK, TOWN_FRONT, discard, fuse } from './kit'
 import { EXTRAS } from './malaga/extras'
 import { CATALOG, build, designOf, type KindId, type Paint } from './malaga/catalog'
 import { LAMPS } from './malaga/streets'
+import type { Stray } from './folk'
+import { stroller } from './malaga/cats'
 import { SITE } from './models/town'
 import { tree } from './shore'
 import {
@@ -45,9 +48,9 @@ const PLOTS: Record<LevelKind, Spot[]> = {
   cafes: [[6.9, Y, ROW], [9.94, Y, ROW], [5.1, Y, ROW], [13.34, Y, ROW], [10.84, UP, -1.75]],
   gardens: [[8.14, Y, ROW + 0.04], [5.67, Y, ROW + 0.04], [11.17, Y, ROW + 0.04], [13.89, Y, ROW + 0.04]],
   // One to each stretch of quay between the jetties, long enough for the biggest.
-  boats: [[8.57, 0, 0.43], [7.33, 0, 0.43], [9.83, 0, 0.43], [6.06, 0, 0.43], [11.07, 0, 0.43], [4.82, 0, 0.43], [12.33, 0, 0.43]],
-  lamps: [[9, Y, -0.13]],
-  promenade: [[9, Y, 0.055]],
+  boats: [8.57, 7.33, 9.83, 6.06, 11.07, 4.82, 12.33].map((x): Spot => [x, 0, 0.56]),
+  lamps: [[9, Y, -0.05]],
+  promenade: [[9, Y, 0.13]],
 }
 // What is put up on the plots of a town that comes with levels already taken, before the player has dressed any of it.
 const DRESSED: Record<LevelKind, string[]> = {
@@ -106,11 +109,14 @@ const plotOf = ({ kind, n, style }: Thing): Spot => (kind === 'sights' ? SIGHT_S
 // The height of the ground at some depth back from the water.
 const levelAt = (z: number): number => (z < WALL ? UP : Y)
 const WALL = (front.z0 + upper.z1) / 2
-const spotOf = (item: Thing): Spot => (item.at ? [item.at[0], item.kind === 'boats' ? 0 : levelAt(item.at[1]), item.at[1]] : plotOf(item))
+// The quay once lay further back in these measures, and boats that were moved then are still saved that way.
+const OUT = TOWN_FRONT - 0.2
+const spotOf = (item: Thing): Spot => (!item.at ? plotOf(item) : item.kind === 'boats' ? [item.at[0], 0, item.at[1] + OUT] : [item.at[0], levelAt(item.at[1]), item.at[1]])
+const keep = (item: Thing, [x, z]: [number, number]): void => void (item.at = [x, item.kind === 'boats' ? Math.round((z - OUT) * 1000) / 1000 : z])
 // What the player may pick up. The lamps and the promenade run the whole length of the town, and the lighthouse has its rocks.
 const movable = ({ kind, style }: Thing): boolean => kind !== 'lamps' && kind !== 'promenade' && style !== 'farola'
 interface Ground { x0: number; x1: number; z0: number; z1: number }
-const ROAD_MIDDLE = -0.3
+const ROAD_MIDDLE = -0.27
 // How many models that are not on show are kept, for going back and forth between styles.
 const SPARE = 16
 const overlap = (a: Ground, b: Ground, slack = 0.03): boolean => a.x0 < b.x1 - slack && b.x0 < a.x1 - slack && a.z0 < b.z1 - slack && b.z0 < a.z1 - slack
@@ -134,7 +140,8 @@ class City {
   // What the pointer is on, tried on for size but not chosen.
   private trying: Partial<Thing> | null = null
   private words = ''
-  private holders = new Map<Thing, { root: THREE.Group; key: string; rise: number }>()
+  // `home` is where a cat was last put down.
+  private holders = new Map<Thing, { root: THREE.Group; key: string; rise: number; home: string }>()
   private models = new Map<string, THREE.Group>()
   private panel!: HTMLElement
   private html = ''
@@ -144,6 +151,7 @@ class City {
   private known = new Set<string>()
 
   start(game: Game, hooks: CityHooks): void {
+    this.group.position.z = TOWN_BACK
     this.game = game
     this.hooks = hooks
     this.panel = document.getElementById('city')!
@@ -216,6 +224,17 @@ class City {
     if (this.shown) this.render()
   }
 
+  // Behind the loading screen: puts up what is still to come, without a show, for this many milliseconds. Returns how much stands, from 0 to 1.
+  hasten(ms: number): number {
+    if (!this.here) return 1
+    if (this.built !== this.city) this.rebuild()
+    for (const begun = performance.now(); this.queue.length && performance.now() - begun < ms;) {
+      const item = this.queue.shift()!
+      if (this.items.includes(item) && !this.holders.has(item)) this.place(item)
+    }
+    return 1 - this.queue.length / Math.max(1, this.items.length)
+  }
+
   // Takes everything down and lets go of it. The town goes up again, a few things a frame, when the port is next on screen.
   leave(): void {
     if (!this.built) return
@@ -251,12 +270,12 @@ class City {
       make: () => {
         let done = this.models.get(key)
         if (!done) {
-          detail.light = !near
+          detail.light = folk.plain = !near
           folk.size = Math.min(1, (kind === 'sights' ? 1.6 : SCALE[kind]) / scaleOf(kind, style))
           try {
             done = this.raise(kind, style, full, extras, stage)
           } finally {
-            detail.light = false
+            detail.light = folk.plain = false
             folk.size = 1
           }
           this.models.set(key, done)
@@ -304,7 +323,7 @@ class City {
     const { key, make } = this.model(item)
     let holder = this.holders.get(item)
     if (!holder) {
-      holder = { root: new THREE.Group(), key: '', rise: 1 }
+      holder = { root: new THREE.Group(), key: '', rise: 1, home: '' }
       holder.root.userData.item = item
       holder.root.position.set(...spotOf(item))
       this.holders.set(item, holder)
@@ -314,9 +333,14 @@ class City {
       holder.key = key
       holder.root.clear()
       holder.root.add(make())
+      if (item.kind !== 'cats') trim(holder.root)
       this.prune()
     }
-    if (this.lifted !== item) holder.root.position.set(...spotOf(item))
+    // A cat stays wherever it has got to.
+    if (this.lifted !== item && (item.kind !== 'cats' || !holder.key || holder.home !== String(item.at))) {
+      holder.root.position.set(...spotOf(item))
+      holder.home = String(item.at)
+    }
     if (fresh) holder.rise = 0
   }
 
@@ -383,7 +407,11 @@ class City {
   }
   private onGround(ray: THREE.Raycaster, item: Thing): THREE.Vector3 | null {
     const at = new THREE.Vector3()
-    const plane = (y: number) => ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), at)
+    const plane = (y: number) => {
+      const met = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), at)
+      if (met) met.z -= TOWN_BACK
+      return met
+    }
     if (item.kind === 'boats') return plane(0)
     const high = plane(UP)
     if (high && high.z < WALL) return high
@@ -395,7 +423,7 @@ class City {
     if (!this.moving || !item || this.hit(ray) !== item) return false
     const at = this.onGround(ray, item)
     if (!at) return false
-    const [x, , z] = spotOf(item)
+    const { x, z } = this.holders.get(item)!.root.position
     this.lifted = item
     this.grip = [x - at.x, z - at.z]
     this.carried = [x, z]
@@ -416,9 +444,9 @@ class City {
     const other = this.blocked(item, this.carried)
     const both = other && other !== 'steps' ? this.swap(item, other) : null
     if (both) {
-      item.at = both[0]
-      ;(other as Thing).at = both[1]
-    } else if (!other) item.at = this.carried
+      keep(item, both[0])
+      keep(other as Thing, both[1])
+    } else if (!other) keep(item, this.carried)
     this.lifted = null
     this.patch.visible = false
     for (const one of both ? [item, other as Thing] : [item]) this.place(one)
@@ -444,20 +472,20 @@ class City {
   // What is new stands on its own plot, so whatever the player had moved onto that goes home. Then olives grow on
   // whatever is left of the sights' ground.
   private tidy(): void {
-    const laid = this.items.map(({ kind, n, style, at }) => `${kind}${n}${style}${at ?? ''}`).join()
+    const laid = this.items.filter(({ kind }) => kind !== 'cats').map(({ kind, n, style, at }) => `${kind}${n}${style}${at ?? ''}`).join()
     if (laid === this.laidFor) return
     this.laidFor = laid
     const solid = this.items.filter((item) => item.kind !== 'cats' && movable(item))
     for (let again = solid.some((item) => item.at); again;) {
       again = false
       for (const other of solid) {
-        if (!other.at || !solid.some((item) => (!item.at || solid.indexOf(item) < solid.indexOf(other)) && item !== other && (item.kind === 'boats') === (other.kind === 'boats') && overlap(this.covers(item, [spotOf(item)[0], spotOf(item)[2]]), this.covers(other, other.at!), 0.05))) continue
+        if (!other.at || !solid.some((item) => (!item.at || solid.indexOf(item) < solid.indexOf(other)) && item !== other && (item.kind === 'boats') === (other.kind === 'boats') && overlap(this.covers(item, [spotOf(item)[0], spotOf(item)[2]]), this.covers(other, [spotOf(other)[0], spotOf(other)[2]]), 0.05))) continue
         delete other.at
         this.holders.get(other)?.root.position.set(...plotOf(other))
         again = true
       }
     }
-    const taken = solid.filter((item) => item.at && item.at[1] < WALL).map((item) => this.covers(item, item.at!))
+    const taken = solid.filter((item) => item.kind !== 'boats' && item.at && item.at[1] < WALL).map((item) => this.covers(item, item.at!))
     const grove = new THREE.Group()
     let seed = 5
     const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -473,7 +501,7 @@ class City {
       }
     }
     this.groves.clear()
-    if (grove.children.length) this.groves.add(fuse(grove))
+    if (grove.children.length) this.groves.add(trim(fuse(grove)))
     if (!this.groves.parent) this.group.add(this.groves)
   }
 
@@ -520,10 +548,33 @@ class City {
       }
       if (item.kind === 'boats' && item !== this.lifted) {
         const [x, , z] = spotOf(item)
-        holder.root.position.y = height(x, z) - 0.004
-        holder.root.rotation.z = Math.atan2(height(x + 0.1, z) - height(x - 0.1, z), 0.2) * 0.7
+        holder.root.position.y = height(x, z + TOWN_BACK) - 0.004
+        holder.root.rotation.z = Math.atan2(height(x + 0.1, z + TOWN_BACK) - height(x - 0.1, z + TOWN_BACK), 0.2) * 0.7
       }
     }
+  }
+  // The cats, for whoever lets them out.
+  get strays(): Stray[] {
+    if (!this.here || this.built !== this.city) return []
+    return [...this.holders].filter(([{ kind }]) => kind === 'cats').map(([item, { root }]) => ({
+      root, held: this.shown && (this.item === item || this.lifted === item), carried: this.lifted === item,
+      coat: JSON.stringify([item.style, item.paint]),
+      stroll: () => {
+        const made = stroller(item.style, { ...designOf('cats', item.style).paint, ...item.paint })
+        made.model.scale.setScalar(scaleOf('cats', item.style))
+        return made
+      },
+    }))
+  }
+  // What stands on the ground now, or '' while something is being moved, put up or stepped down for a better view.
+  get state(): string {
+    if (this.queue.length || this.lifted || this.duck < 0.99) return ''
+    for (const [item, { rise, root }] of this.holders) if (!['cats', 'boats', 'lamps', 'promenade'].includes(item.kind) && (rise < 1 || root.scale.y < 0.99)) return ''
+    return this.laidFor + [...this.holders].map(([{ kind }, { key }]) => (kind === 'cats' ? '' : key)).join()
+  }
+  // How many people the town brings out.
+  get draw(): number {
+    return 8 + Math.round(LEVEL_KINDS.reduce((n, kind) => n + this.city.levels[kind], 0) * 0.7)
   }
   // The thing under a ray from the pointer.
   hit(ray: THREE.Raycaster): Thing | null {
@@ -545,7 +596,7 @@ class City {
   get look(): Look {
     // How far up the picture the thing is, seen from the camera's tilt; what lies further back is drawn smaller.
     const from = (x: number, y: number, z: number, tall: number, key: string): Look => {
-      const [dy, dz, far] = [y - 0.16, z + 0.08, tall / 0.2102]
+      const [dy, dz, far] = [y - 0.16, z + TOWN_BACK + 0.08, tall / 0.2102]
       return { key, x, tall, shift: (-(dy * 0.913 - dz * 0.408) * far) / (far - dy * 0.408 - dz * 0.913) / tall }
     }
     const { item } = this
@@ -555,7 +606,7 @@ class City {
       if (this.folder === 'cats') return from(8, 0.25, -0.2, 1.3, 'town/cats')
       return this.folder === 'sights' ? from(9.2, 0.7, -1.4, 2.7, 'town/sights') : from(8.8, 0.45, -0.8, 1.9, `town/${this.folder}`)
     }
-    const [x, y, z] = spotOf(item)
+    const [x, y, z] = item.kind === 'cats' ? this.holders.get(item)?.root.position.toArray() ?? spotOf(item) : spotOf(item)
     const key = `town/${item.kind}${item.n}${this.moving ? '/move' : ''}`
     if (this.moving) return from(this.home[0], 0.35, this.home[1] < WALL ? -1.4 : -0.6, item.kind === 'sights' ? 2.7 : 2.1, key)
     if (item.kind === 'lamps') return from(8.6, Y + 0.14, z, 0.66, key)
@@ -690,7 +741,7 @@ class City {
     else if (what === 'close') this.hooks.reveal(false)
     else if (what === 'move' && item) {
       this.attempt(null)
-      const [x, , z] = spotOf(item)
+      const { x, z } = this.holders.get(item)!.root.position
       this.home = [x, z]
       this.moving = !this.moving
       this.words = ''

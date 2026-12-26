@@ -24,8 +24,21 @@ const rims = { solid: rimMaterial(false), overlay: rimMaterial(true) }
 const fills = { solid: fillMaterial(false), overlay: fillMaterial(true) }
 
 // Extruded shapes have a separate normal on every face, which would split the outline at each edge.
+const backed = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()
 const smoothed = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>()
-function rimGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+function rimGeometry(drawn: THREE.BufferGeometry): THREE.BufferGeometry {
+  // An outline is the back of a thing, so it needs the back.
+  let geometry = drawn
+  if (drawn.userData.whole) {
+    geometry = backed.get(drawn)!
+    if (!geometry) {
+      geometry = new THREE.BufferGeometry()
+      for (const name of ['position', 'normal']) geometry.setAttribute(name, drawn.attributes[name])
+      geometry.setIndex(drawn.userData.whole)
+      geometry.userData.creased = drawn.userData.creased
+      backed.set(drawn, geometry)
+    }
+  }
   if (geometry.type !== 'ExtrudeGeometry' && !geometry.userData.creased) return geometry
   let smooth = smoothed.get(geometry)
   if (!smooth) {

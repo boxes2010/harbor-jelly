@@ -1,8 +1,10 @@
 // The land round the port that nobody works on: the bank and the far shore across the water, which fill the picture when
 // the whole port is shown, and the coast that runs on past both ends of the block.
+import { trim } from './trim'
 import * as THREE from 'three/webgpu'
-import { BLOCK, FOOT, QUAY_TOP, SEABED, TOWN_FRONT, TOWN_Z0, bulb, chip, cone, cyl, fuse, hull, mat, pane, prism, rand, rbox, slab } from './kit'
+import { BLOCK, FOOT, LAND_Z0, QUAY_TOP, SEABED, ball, bar, bulb, chip, cone, cyl, fuse, hull, mat, pane, prism, rand, rbox, round, slab } from './kit'
 import { BANK, bankAt } from './seabed'
+import { ROAD } from './sim/layout'
 import type { Look } from './sim/game'
 import { C } from './style'
 
@@ -15,11 +17,11 @@ const X0 = BLOCK.x0 - COAST
 const X1 = BLOCK.x1 + COAST
 const LAND_Y = 0.07
 
-interface Country {
+export interface Country {
   sand: string; land: string; field: string; road: string
   walls: string[]; roofs: string[]; tree: 'palm' | 'pine' | 'round'; flat: number
 }
-const COUNTRIES: Record<Look, Country> = {
+export const COUNTRIES: Record<Look, Country> = {
   nordic: { sand: C.stone, land: C.grass, field: C.leafLight, road: C.asphalt, walls: [C.faluRed, C.ochre, C.white, C.paleBlue], roofs: [C.roofTile, C.slate], tree: 'pine', flat: 0 },
   sunbelt: { sand: C.sand, land: C.grass, field: C.sand, road: C.asphalt, walls: [C.white, C.cream, C.white, C.ochre, C.pink], roofs: [C.roofTerracotta, C.roofTile], tree: 'palm', flat: 0.3 },
   rotterdam: { sand: C.stone, land: C.grass, field: C.leafLight, road: C.asphalt, walls: [C.brick, C.cream, C.roofTile], roofs: [C.roofTile, C.slate], tree: 'round', flat: 0 },
@@ -38,15 +40,21 @@ export function car(color: string, x: number, y: number, z: number, turn = 0): T
   return g
 }
 
-// `far` ones are only ever seen small, and are made from a third as many faces.
-export function tree(kind: Country['tree'], x: number, y: number, z: number, h: number, chance: () => number, far = false): THREE.Group {
+// `far` ones are only ever seen small, and are made from a fifth as many faces. `middling` is for the many that stand in rows at the back.
+export function tree(kind: Country['tree'], x: number, y: number, z: number, h: number, chance: () => number, far: boolean | 'middling' = false): THREE.Group {
+  const plain = far === 'middling'
+  const g = far === true ? distant(kind, h, chance) : kind === 'palm' ? palm(h, x, z, plain) : kind === 'pine' ? pine(h, x, z) : broadleaf(h, x, z, undefined, plain)
+  g.position.set(x, y, z)
+  return g
+}
+// Across the water a tree is a few pixels high.
+function distant(kind: Country['tree'], h: number, chance: () => number): THREE.Group {
   const g = new THREE.Group()
-  const [round, high] = far ? [7, 5] : [10, 8]
   if (kind === 'palm') {
     g.add(cyl(0.008, 0.013, h, C.timber, 0, h / 2, 0, 6))
     for (let i = 0; i < 6; i++) {
       const turn = (i / 6) * Math.PI * 2 + chance()
-      const frond = new THREE.Mesh(new THREE.SphereGeometry(h * 0.24, far ? 5 : 8, far ? 4 : 6), mat(i % 2 ? C.leaf : C.leafLight))
+      const frond = new THREE.Mesh(round(h * 0.24, 5, 4), mat(i % 2 ? C.leaf : C.leafLight))
       frond.position.set(Math.cos(turn) * h * 0.22, h * 0.97, Math.sin(turn) * h * 0.22)
       frond.scale.set(1, 0.24, 0.4)
       frond.rotation.set(0, -turn, -0.4, 'YXZ')
@@ -54,22 +62,194 @@ export function tree(kind: Country['tree'], x: number, y: number, z: number, h: 
     }
   } else if (kind === 'pine') {
     g.add(cyl(0.01, 0.014, h * 0.3, C.timberDark, 0, h * 0.15, 0, 6))
-    for (let i = 0; i < 3; i++) g.add(cone(h * (0.26 - i * 0.055), h * 0.42, i % 2 ? C.weed : C.moss, 0, h * (0.4 + i * 0.21), 0, far ? 7 : 9))
+    for (let i = 0; i < 3; i++) g.add(cone(h * (0.26 - i * 0.055), h * 0.42, i % 2 ? C.weed : C.moss, 0, h * (0.4 + i * 0.21), 0, 7))
   } else {
     g.add(cyl(0.01, 0.015, h * 0.45, C.timber, 0, h * 0.22, 0, 6))
     for (const [dx, dy, r, c] of [[0, 0.66, 0.34, C.leaf], [0.2, 0.55, 0.23, C.leafLight], [-0.18, 0.78, 0.2, C.leafLight]] as const) {
-      const crown = new THREE.Mesh(new THREE.SphereGeometry(h * r, round, high), mat(c))
+      const crown = new THREE.Mesh(round(h * r, 7, 5), mat(c))
       crown.position.set(dx * h, dy * h, 0)
       g.add(crown)
     }
   }
   g.traverse((part) => (part.castShadow = part.receiveShadow = true))
-  g.position.set(x, y, z)
   return g
 }
+// What a tree is made of throws a shadow, but for the small things on it.
+function rooted(g: THREE.Group): THREE.Group {
+  g.traverse((part) => {
+    part.receiveShadow = true
+    part.castShadow = !part.userData.slight
+  })
+  return g
+}
+function trifle(shape: THREE.BufferGeometry, color: string, x: number, y: number, z: number, s = 1): THREE.Mesh {
+  const mesh = new THREE.Mesh(shape, mat(color))
+  mesh.position.set(x, y, z)
+  mesh.scale.setScalar(s)
+  mesh.userData.slight = true
+  return mesh
+}
+// No two trees are alike, and how one looks follows from where it stands, so that it never upsets what is laid out after it.
+const own = (x: number, z: number): (() => number) => rand(1 + (Math.abs(Math.round(x * 7919 + z * 104729)) % 9973))
 
-// A plain house seen from across the water: nobody ever goes closer.
-function house(country: Country, w: number, h: number, d: number, chance: () => number): THREE.Group {
+// A crown is made of soft clumps, darker underneath and lighter where the sun gets to it. Every clump is one of a few shapes, each a ball
+// with a lumpy skin.
+const clumps = [3, 11, 29].map((seed) => {
+  const shape = new THREE.SphereGeometry(1, 8, 6)
+  const { position: at, normal } = shape.attributes
+  for (let k = 0; k < at.count; k++) {
+    const [x, y, z] = [at.getX(k), at.getY(k), at.getZ(k)]
+    const far = 1 + 0.13 * Math.sin(x * 5 + seed) * Math.sin(y * 6 + seed * 2) + 0.1 * Math.sin(z * 7 + seed * 3)
+    at.setXYZ(k, x * far, y * far * 0.86, z * far)
+    // Lit as if it were quite round, so that the lumps stay soft.
+    const long = Math.hypot(x, y * 1.2, z)
+    normal.setXYZ(k, x / long, (y * 1.2) / long, z / long)
+  }
+  return shape
+})
+const tufts = new THREE.SphereGeometry(1, 6, 5)
+// `leaves` are its tones from the shade to the sun, for a tree in blossom.
+export function broadleaf(h: number, x: number, z: number, leaves?: string[], plain = false): THREE.Group {
+  const chance = own(x, z)
+  const g = new THREE.Group()
+  const lean = (chance() - 0.5) * 0.1 * h
+  const fork: [number, number, number] = [lean, h * 0.36, 0]
+  const bark = chance() < 0.3 ? C.brick : C.timber
+  g.add(cyl(0.02 * h + 0.005, 0.045 * h + 0.006, h * 0.07, bark, 0, h * 0.03, 0, 7), bar([0, 0, 0], fork, 0.024 * h + 0.004, bark, 7))
+  const greens = chance() < 0.25 ? [C.moss, C.weed, C.leaf] : [C.weed, C.leaf, C.leafLight]
+  const tones: string[] = leaves ?? greens
+  // Blossom on some, fruit on others, and nothing on most.
+  const kind = chance()
+  const dots = leaves || plain ? null : kind < 0.13 ? C.orange : kind < 0.22 ? C.jellyGlow : kind < 0.3 ? C.white : null
+  const boughs = 5
+  const turn = chance() * 6
+  const crown: [number, number, number, number][] = [[lean, h * 0.6, 0, 0.24], [lean + h * 0.02, h * 0.84, 0, 0.19]]
+  for (let k = 0; k < boughs; k++) {
+    const a = turn + (k / boughs) * Math.PI * 2 + chance() * 0.4
+    const [out, up] = [h * (0.19 + chance() * 0.05), h * (0.53 + (k % 2) * 0.15 + chance() * 0.04)]
+    const end: [number, number, number] = [lean + Math.cos(a) * out, up, Math.sin(a) * out]
+    if (k % 2 === 0 && !plain) g.add(bar(fork, [end[0] * 0.8 + lean * 0.2, end[1] - h * 0.06, end[2] * 0.8], 0.012 * h + 0.002, bark, 5))
+    crown.push([...end, 0.17 + chance() * 0.04])
+  }
+  for (const [k, [cx, cy, cz, r]] of crown.entries()) {
+    const clump = new THREE.Mesh(clumps[k % clumps.length], mat(tones[cy > h * 0.74 ? 2 : cy > h * 0.59 ? 1 : 0]))
+    clump.position.set(cx, cy, cz)
+    clump.scale.setScalar(r * h)
+    clump.rotation.y = chance() * 6
+    g.add(clump)
+    // A small light tuft on the shoulder of each, turned to the sun.
+    for (const [n, [dx, dy, dz, size]] of ([[-0.42, 0.5, 0.45, 0.5], [0.5, 0.1, 0.62, 0.42], [-0.15, -0.28, 0.78, 0.4]] as const).entries()) {
+      if (plain || cz < -0.02 * h || (n > 1 && k % 2)) continue
+      const tone = tones.indexOf(cy > h * 0.74 ? tones[2] : cy > h * 0.59 ? tones[1] : tones[0])
+      g.add(trifle(tufts, tones[Math.min(2, Math.max(0, tone + (n < 2 ? 1 : 0)))], cx + r * h * dx, cy + r * h * dy, cz + r * h * dz, r * h * size))
+    }
+    if (dots && k) for (let n = 0; n < 2; n++) {
+      const [a, up] = [chance() * 2.6 + 0.25, chance() * 1.1 - 0.2]
+      g.add(trifle(berry, dots, cx + Math.cos(a) * Math.cos(up) * r * h * 0.98, cy + Math.sin(up) * r * h * 0.86, cz + Math.sin(a) * Math.cos(up) * r * h * 0.98))
+    }
+  }
+  return rooted(g)
+}
+const berry = new THREE.SphereGeometry(0.0085, 5, 3)
+
+// One leaf of a palm, lying along +x and one unit long: a spine that rises and droops, with fingers down both sides.
+export const frond = ((): THREE.BufferGeometry => {
+  const place: number[] = []
+  const index: number[] = []
+  const N = 7
+  for (const under of [0, 1]) for (let k = 0; k <= N; k++) {
+    const t = k / N
+    const [px, py] = [t * (1 - 0.18 * t * t), 0.34 * t - 0.78 * t * t]
+    const wide = Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI) ** 0.7 * 0.17 * (k % 2 ? 1 : 0.5) + 0.006
+    const back = k % 2 ? 0.05 : 0
+    place.push(px + back, py - wide * 0.55 - under * 0.008, -wide, px, py - under * 0.008, 0, px + back, py - wide * 0.55 - under * 0.008, wide)
+    if (k === N) continue
+    const n = (under * (N + 1) + k) * 3
+    for (const [a, b] of [[0, 1], [1, 2]]) index.push(...(under ? [n + a, n + a + 3, n + b, n + b, n + a + 3, n + b + 3] : [n + a, n + b, n + a + 3, n + b, n + b + 3, n + a + 3]))
+  }
+  const shape = new THREE.BufferGeometry()
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(place, 3))
+  shape.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((place.length / 3) * 2), 2))
+  shape.setIndex(index)
+  shape.computeVertexNormals()
+  return shape
+})()
+function palm(h: number, x: number, z: number, plain: boolean): THREE.Group {
+  const chance = own(x, z)
+  const g = new THREE.Group()
+  const [bend, way] = [h * (0.04 + chance() * 0.12), chance() * 6]
+  const rings = plain ? 3 : 6
+  const at = (t: number): [number, number, number] => [Math.cos(way) * bend * t * t, h * 0.94 * t, Math.sin(way) * bend * t * t]
+  for (let k = 0; k < rings; k++) {
+    const [a, b] = [at(k / rings), at((k + 1) / rings)]
+    const r = 0.011 - k * 0.0007
+    const part = cyl(r * 1.16, r * 0.86, h * 0.94 / rings + 0.002, k % 2 ? C.timber : C.brick, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, 7)
+    part.rotation.set((b[2] - a[2]) / (h / rings), 0, -(b[0] - a[0]) / (h / rings))
+    g.add(part)
+  }
+  g.add(cyl(0.02, 0.015, 0.012, C.timber, 0, 0.004, 0, 7))
+  const top = at(1)
+  g.add(ball(0.015, C.moss, top[0], top[1], top[2]))
+  const leaves = plain ? 8 : 10
+  for (let k = 0; k < leaves; k++) {
+    const leaf = new THREE.Mesh(frond, mat([C.leaf, C.leafLight, C.weed][k % 3]))
+    leaf.position.set(...top)
+    leaf.rotation.set(0, (k / leaves) * Math.PI * 2 + chance() * 0.35, k % 2 ? 0.42 : -0.02, 'YXZ')
+    leaf.scale.setScalar(h * (0.5 + chance() * 0.1))
+    g.add(leaf)
+  }
+  // Dates under the crown of some.
+  if (chance() < 0.55 && !plain) for (let k = 0; k < 3; k++) {
+    const a = way + k * 2.1
+    const [dx, dz] = [top[0] + Math.cos(a) * 0.02, top[2] + Math.sin(a) * 0.02]
+    for (let n = 0; n < 3; n++) g.add(trifle(berry, n % 2 ? C.ochre : C.orange, dx + (n - 1) * 0.004, top[1] - 0.018 - n * 0.009, dz))
+  }
+  return rooted(g)
+}
+
+// One storey of a fir: a skirt with points round its hem.
+const skirt = ((): THREE.BufferGeometry => {
+  const place: number[] = [0, 1, 0]
+  const index: number[] = []
+  const N = 16
+  for (let k = 0; k < N; k++) {
+    const [a, r] = [(k / N) * Math.PI * 2, k % 2 ? 0.8 : 1]
+    place.push(Math.cos(a) * r, k % 2 ? 0.1 : 0, Math.sin(a) * r)
+    index.push(0, 1 + ((k + 1) % N), 1 + k)
+  }
+  place.push(0, 0.2, 0)
+  for (let k = 0; k < N; k++) index.push(N + 1, 1 + k, 1 + ((k + 1) % N))
+  const shape = new THREE.BufferGeometry()
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(place, 3))
+  shape.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((place.length / 3) * 2), 2))
+  shape.setIndex(index)
+  shape.computeVertexNormals()
+  return shape
+})()
+function pine(h: number, x: number, z: number): THREE.Group {
+  const chance = own(x, z)
+  const g = new THREE.Group()
+  g.add(cyl(0.009, 0.015, h * 0.3, C.timberDark, 0, h * 0.15, 0, 7), cyl(0.014, 0.022, 0.012, C.timberDark, 0, 0.005, 0, 7))
+  const storeys = 6
+  const slim = 0.9 + chance() * 0.25
+  for (let k = 0; k < storeys; k++) {
+    const t = k / (storeys - 1)
+    const part = new THREE.Mesh(skirt, mat(k === storeys - 1 ? C.leaf : k % 2 ? C.weed : C.moss))
+    part.scale.set(h * (0.27 - t * 0.19) * slim, h * (0.3 - t * 0.06), h * (0.27 - t * 0.19) * slim)
+    part.position.y = h * (0.17 + t * 0.59)
+    part.rotation.y = chance() * 6
+    g.add(part)
+  }
+  if (chance() < 0.5) for (let k = 0; k < 6; k++) {
+    const [a, t] = [k * 2.4, 0.15 + k * 0.12]
+    const r = h * (0.25 - t * 0.17) * slim
+    g.add(trifle(berry, C.brick, Math.cos(a) * r, h * (0.2 + t * 0.59), Math.sin(a) * r))
+  }
+  return rooted(g)
+}
+
+// A plain house, for the land that nobody works on.
+export function house(country: Country, w: number, h: number, d: number, chance: () => number): THREE.Group {
   const g = new THREE.Group()
   const wall = country.walls[Math.floor(chance() * country.walls.length)]
   const roof = country.roofs[Math.floor(chance() * country.roofs.length)]
@@ -182,7 +362,7 @@ export function farShore(look: Look, sand: string): { bank: THREE.Group; land: T
       x += w + (chance() < 0.55 ? 0.03 : 0.16)
     }
   }
-  const all = { bank: fuse(bank, LENGTHS), land: fuse(land, LENGTHS * 2) }
+  const all = { bank: trim(fuse(bank, LENGTHS)), land: trim(fuse(land, LENGTHS * 2)) }
   made.set(look, all)
   return { bank: all.bank.clone(), land: all.land.clone() }
 }
@@ -198,8 +378,8 @@ export function coast(look: Look, wall: string, ground: string): THREE.Group {
   const chance = rand(77)
   const g = new THREE.Group()
   const w = BLOCK.x0
-  g.add(slab(X0, w, FOOT, QUAY_TOP, -1.75, 0, wall), slab(X0, w - 0.02, QUAY_TOP, QUAY_TOP + 0.006, -1.73, -0.06, country.land), slab(w - 0.3, w, QUAY_TOP, QUAY_TOP + 0.008, -1.75, -0.06, ground))
-  for (let k = 0; k < 46; k++) g.add(tree(chance() < 0.75 ? 'round' : country.tree, w - 0.35 - chance() * (COAST - 0.5), QUAY_TOP, -0.2 - chance() * 1.45, 0.2 + chance() * 0.14, chance))
+  g.add(slab(X0, w, FOOT, QUAY_TOP, LAND_Z0, 0, wall), slab(X0, w - 0.02, QUAY_TOP, QUAY_TOP + 0.006, LAND_Z0, -0.06, country.land), slab(w - 0.3, w, QUAY_TOP, QUAY_TOP + 0.008, BLOCK.z0, -0.06, ground))
+  for (let k = 0; k < 64; k++) g.add(tree(chance() < 0.75 ? 'round' : country.tree, w - 0.35 - chance() * (COAST - 0.5), QUAY_TOP, -0.2 - chance() * 2.6, 0.2 + chance() * 0.14, chance, 'middling'))
   const boulder = (x: number, y: number, z: number, s: number, color: string, flat = 0.75) => {
     const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 1), mat(color, 0.95))
     rock.position.set(x, y, z)
@@ -212,7 +392,7 @@ export function coast(look: Look, wall: string, ground: string): THREE.Group {
 
   // The headland. Its near side is a stone wall with the mouth of the tunnel in it.
   const e = BLOCK.x1
-  g.add(slab(e, X1, FOOT, QUAY_TOP, TOWN_Z0, TOWN_FRONT, wall))
+  g.add(slab(e, X1, FOOT, QUAY_TOP, LAND_Z0, 0, wall))
   const hill = (x: number, z: number, rx: number, ry: number, rz: number, color: string) => {
     const mound = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), mat(color, 0.95))
     mound.position.set(x, QUAY_TOP, z)
@@ -220,22 +400,22 @@ export function coast(look: Look, wall: string, ground: string): THREE.Group {
     mound.castShadow = mound.receiveShadow = true
     g.add(mound)
   }
-  hill(e + 1.9, -1.0, 2.1, 0.62, 1.15, country.tree === 'palm' ? C.weed : C.moss)
-  hill(e + 3.7, -1.4, 2.3, 0.8, 1.25, C.leaf)
-  hill(e + 5.2, -0.6, 1.5, 0.45, 0.8, C.weed)
+  hill(e + 1.9, -1.33, 2.1, 0.62, 1.15, country.tree === 'palm' ? C.weed : C.moss)
+  hill(e + 3.7, -1.6, 2.3, 0.8, 1.25, C.leaf)
+  hill(e + 5.2, -0.9, 1.5, 0.45, 0.8, C.weed)
   // Behind the town it comes round to meet the last of the streets.
-  hill(e + 0.9, -2.15, 1.5, 0.72, 0.62, C.leaf)
+  hill(e + 0.9, -2.4, 1.5, 0.72, 0.62, C.leaf)
   const x = e - 0.12
   g.add(
-    rbox(0.5, 0.36, 0.13, C.stone, x + 0.25, QUAY_TOP + 0.18, -0.475, 0.012), rbox(0.5, 0.36, 0.13, C.stone, x + 0.25, QUAY_TOP + 0.18, -0.13, 0.012),
-    rbox(0.5, 0.1, 0.24, C.stone, x + 0.25, QUAY_TOP + 0.31, -0.305, 0.012), rbox(0.54, 0.03, 0.52, C.cream, x + 0.25, QUAY_TOP + 0.375, -0.305, 0.008),
-    slab(x + 0.12, x + 0.5, QUAY_TOP, QUAY_TOP + 0.26, -0.41, -0.2, C.ink),
+    rbox(0.5, 0.36, 0.13, C.stone, x + 0.25, QUAY_TOP + 0.18, ROAD.z0 - 0.065, 0.012), rbox(0.5, 0.36, 0.13, C.stone, x + 0.25, QUAY_TOP + 0.18, ROAD.z1 + 0.065, 0.012),
+    rbox(0.5, 0.1, ROAD.z1 - ROAD.z0 + 0.03, C.stone, x + 0.25, QUAY_TOP + 0.31, (ROAD.z0 + ROAD.z1) / 2, 0.012), rbox(0.54, 0.03, ROAD.z1 - ROAD.z0 + 0.3, C.cream, x + 0.25, QUAY_TOP + 0.375, (ROAD.z0 + ROAD.z1) / 2, 0.008),
+    slab(x + 0.12, x + 0.5, QUAY_TOP, QUAY_TOP + 0.26, ROAD.z0, ROAD.z1, C.ink),
   )
   for (let k = 0; k < 34; k++) {
-    const [px, pz] = [e + 0.5 + chance() * (COAST - 0.8), -0.45 - chance() * 1.5]
-    const up = Math.max(...[[1.9, -1.0, 2.1, 0.62, 1.15], [3.7, -1.4, 2.3, 0.8, 1.25]].map(([hx, hz, rx, ry, rz]) => ry * Math.sqrt(Math.max(0, 1 - ((px - e - hx) / rx) ** 2 - ((pz - hz) / rz) ** 2))))
-    g.add(tree('round', px, QUAY_TOP + up - 0.02, pz, 0.18 + chance() * 0.1, chance))
+    const [px, pz] = [e + 0.5 + chance() * (COAST - 0.8), -0.78 - chance() * 1.5]
+    const up = Math.max(...[[1.9, -1.33, 2.1, 0.62, 1.15], [3.7, -1.6, 2.3, 0.8, 1.25]].map(([hx, hz, rx, ry, rz]) => ry * Math.sqrt(Math.max(0, 1 - ((px - e - hx) / rx) ** 2 - ((pz - hz) / rz) ** 2))))
+    g.add(tree('round', px, QUAY_TOP + up - 0.02, pz, 0.18 + chance() * 0.1, chance, 'middling'))
   }
-  for (let px = e - 0.05; px < X1; px += 0.15) for (let k = 0; k < 2; k++) boulder(px + chance() * 0.1, -0.2 + k * 0.22, TOWN_FRONT + 0.06 - k * 0.07 + chance() * 0.05, 0.11 + chance() * 0.06, k ? C.stone : C.rock)
+  for (let px = e - 0.05; px < X1; px += 0.15) for (let k = 0; k < 2; k++) boulder(px + chance() * 0.1, -0.2 + k * 0.22, 0.06 - k * 0.07 + chance() * 0.05, 0.11 + chance() * 0.06, k ? C.stone : C.rock)
   return g
 }

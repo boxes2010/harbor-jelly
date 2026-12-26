@@ -1,4 +1,4 @@
-/* Colours are the tokens of src/style.ts, set as --c-<name> by ui.ts. */
+/* Colours are the tokens of src/style.ts, set as --c-<name> by loading.ts. */
 :root {
   --font: 'M PLUS Rounded 1c', ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif;
   --line: color-mix(in srgb, var(--c-ink) 13%, transparent);
@@ -504,6 +504,26 @@ svg { display: block; width: 100%; height: 100%; }
   font-weight: 700; box-shadow: 0 4px 12px var(--shade); transition: bottom 0.3s;
 }
 .managing #toast { left: calc(50% + 186px); }
+
+/* While the game is got ready: a ship at the quay that fills up with boxes. */
+#load {
+  position: fixed; inset: 0; z-index: 30; display: grid; align-content: center; justify-items: center; gap: 12px;
+  background: var(--c-paper); transition: opacity 0.45s ease-out;
+}
+#load.gone { opacity: 0; pointer-events: none; }
+#load h1 { margin: 0; font: 900 26px/1 var(--font); }
+#load p { margin: 0; min-height: 16px; font: 700 12.5px/16px var(--font); font-variant-numeric: tabular-nums; }
+#load .vessel { position: relative; width: 404px; height: 84px; }
+#load .deck { position: absolute; left: 70px; bottom: 34px; display: grid; grid-template-columns: repeat(14, 20px); gap: 2px; }
+#load .deck i {
+  height: 11px; border-radius: 3px; background: var(--hue); box-shadow: inset 0 -2px 0 var(--shade);
+  opacity: 0; transform: translateY(-16px); transition: transform 0.22s ease-in, opacity 0.1s;
+}
+#load .deck i.on { opacity: 1; transform: none; }
+#load .bridge { position: absolute; left: 24px; bottom: 34px; width: 38px; height: 46px; border-radius: 6px 6px 0 0; background: var(--c-white); box-shadow: 0 0 0 1.5px var(--line); }
+#load .bridge::before { content: ''; position: absolute; left: 5px; right: 5px; top: 8px; height: 6px; border-radius: 2px; background: var(--c-navy); }
+#load .hull { position: absolute; inset: auto 0 0; height: 32px; border-radius: 6px 10px 26px 14px; overflow: hidden; background: var(--c-navy); }
+#load .hull::after { content: ''; position: absolute; inset: auto 0 0; height: 9px; background: var(--c-signalRed); }
 
 /* Changing port: a sheet of paper crosses the view while the diorama under it is swapped. */
 #wipe {

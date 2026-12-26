@@ -116,6 +116,11 @@ export class Vehicle {
     this.group.position.y = GROUND_Y
   }
 
+  // The most ground it can cover in a second from where it is.
+  get reach(): number {
+    return this.speed * (this.x > OPEN_ROAD - 1 ? OPEN_PACE : 1)
+  }
+
   get x(): number {
     return this.group.position.x
   }
@@ -296,8 +301,10 @@ export class Vehicle {
       p.x += (dx / dist) * step
       p.z += (dz / dist) * step
       budget -= step
-      // Pulling over into a bay is a sidestep; anything longer is a turn.
-      if (Math.abs(dx) > 1e-3 || Math.abs(dz) > 0.14) this.face(Math.atan2(-dz, dx), dt)
+      // Pulling in or out of a bay is a swerve; going over from one lane to the other is a turn.
+      const swerve = Math.abs(dx) <= 1e-3 && (Math.abs(dz) < 0.14 || Math.max(to.z, p.z) > LANE_EAST + 1e-3)
+      if (swerve) this.face(Math.atan2(-Math.sign(dz) * 0.4, Math.cos(this.group.rotation.y) < 0 ? -1 : 1), dt)
+      else this.face(Math.atan2(-dz, dx), dt)
       if (step >= dist - 1e-9) {
         p.x = to.x
         p.z = to.z

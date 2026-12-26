@@ -1,3 +1,4 @@
+import { trim } from '../trim'
 import * as THREE from 'three/webgpu'
 import { BOX, stretch, strand } from '../kit'
 import { YARD_CRANE, gantryFrame, spreader, trolley } from '../models/cranes'
@@ -67,6 +68,7 @@ export class Gantry {
     this.frame?.removeFromParent()
     this.frame = gantryFrame(tier, rise)
     this.group.add(this.frame)
+    trim(this.frame)
     return true
   }
 
@@ -89,7 +91,7 @@ export class Gantry {
 
   private travel(p: THREE.Vector3): boolean {
     this.x = glide(this.x, p.x, 0.5 * this.speed, this.dt, this.brisk)
-    this.tz = glide(this.tz, p.z, 0.7 * this.speed, this.dt, this.brisk)
+    this.tz = glide(this.tz, p.z, 1.1 * this.speed, this.dt, this.brisk)
     this.hoist(this.carry)
     return this.x === p.x && this.tz === p.z
   }

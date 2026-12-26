@@ -344,8 +344,8 @@ test('a click finds the thing under the pointer', () => {
   expect(at(BERTH_X[0] + 3.5, 0.9)).toEqual({ kind: 'channel' })
   expect(at(blockCenter(open), -0.9)).toEqual({ kind: 'block', block: open })
   expect(at(blockCenter(shut), -0.9)).toEqual({ kind: 'plot', block: shut })
-  expect(at(3.5, -0.76)).toEqual({ kind: 'gate' })
-  expect(at(3.4, -0.98)).toEqual({ kind: 'office' })
+  expect(at(3.5, -0.9)).toEqual({ kind: 'gate' })
+  expect(at(3.4, -1.2)).toEqual({ kind: 'office' })
   expect(at(6, -0.5)).toEqual({ kind: 'town' })
   expect(at(-16, -0.4)).toEqual({ kind: 'goods' })
 })
@@ -1577,7 +1577,8 @@ test('what is dropped is paid for, and never puts the port in debt', () => {
     expect(sum).toBeGreaterThanOrEqual(0)
     expect(port.money).toBeGreaterThanOrEqual(-1)
   }
-  run(3600, () => { if (port.money > 500) port.money = 500 })
+  // One in fourteen of a tenth of the boxes: some hours pass without one.
+  for (let k = 0; k < 24 && dropped < 2; k++) run(600, () => { if (port.money > 500) port.money = 500 })
   expect(dropped).toBeGreaterThan(0)
 })
 

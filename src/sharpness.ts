@@ -18,6 +18,8 @@ export class Sharpness {
   private steady = 0
   private patience = RETRY
   private trial = false
+  // The machine falls behind, whatever it is that holds it up: a slow graphics chip, or other programs that want the processor.
+  strained = false
 
   // `fixed` is a share of the screen's pixels each way that never changes, for testing.
   constructor(private renderer: THREE.WebGPURenderer, private resize: () => void, private fixed: number | null) {
@@ -38,13 +40,15 @@ export class Sharpness {
   // One frame went by: `elapsed` since the last, of which the game itself was busy for `work` seconds.
   frame(elapsed: number, work: number): void {
     // Opening, waking up and a town going up are no measure of anything.
-    if (this.fixed !== null || elapsed > 0.5) return
+    if (elapsed > 0.5) return
     this.frames++
     this.spent += elapsed
     this.worked += work
     if (this.spent < SPAN) return
     const [each, busy] = [this.spent / this.frames, this.worked / this.frames]
     this.frames = this.spent = this.worked = 0
+    this.strained = each > (this.strained ? 0.035 : 0.038)
+    if (this.fixed !== null) return
     // Fewer pixels help only when it is the drawing that is slow.
     if (each > SLOW && busy < each * 0.75 && this.level < STEPS.length - 1) {
       if (this.trial) this.patience *= 2

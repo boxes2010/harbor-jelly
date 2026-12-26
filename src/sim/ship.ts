@@ -93,6 +93,8 @@ class Form {
     this.nameTexture = new THREE.CanvasTexture(this.nameplate)
     this.nameTexture.colorSpace = THREE.SRGBColorSpace
     this.nameTexture.anisotropy = 8
+    // Until something is begun on it, it is no picture and cannot be put on the chip.
+    this.nameplate.getContext('2d')
     const width = Math.min(1.28, spec.length * 0.5)
     const plate = new THREE.Mesh(
       new THREE.PlaneGeometry(width, width * 0.094),
@@ -149,6 +151,9 @@ class Form {
   }
 }
 
+// How far past either end of the port a ship can still be seen.
+const ENDS = 4.5
+
 export class Ship {
   readonly group = new THREE.ClippingGroup()
   stage: Stage = 'away'
@@ -193,8 +198,8 @@ export class Ship {
   // `paint` picks what is in each box she brings, from the colours of her own cargo.
   constructor(readonly berthX: number, private water: Water, private paint: (liveries: number[]) => number) {
     this.group.clippingPlanes = [
-      new THREE.Plane(new THREE.Vector3(1, 0, 0), 4.5 - BLOCK.x0),
-      new THREE.Plane(new THREE.Vector3(-1, 0, 0), BLOCK.x1 + 4.5),
+      new THREE.Plane(new THREE.Vector3(1, 0, 0), ENDS - BLOCK.x0),
+      new THREE.Plane(new THREE.Vector3(-1, 0, 0), BLOCK.x1 + ENDS),
       this.unbuilt,
     ]
     this.form = this.sized('coaster')
@@ -272,6 +277,14 @@ export class Ship {
 
   get z(): number {
     return this.pose.z
+  }
+
+  // How high her deck is above the water she lies in, and whether she has all that she came for.
+  get top(): number {
+    return deckOf(this.spec) + this.group.position.y
+  }
+  get closing(): boolean {
+    return this.importsLeft === 0 && this.loaded >= this.loadTarget
   }
 
   get length(): number {
@@ -500,6 +513,9 @@ export class Ship {
     this.lifted += Math.sign(this.raise - this.lifted) * Math.min(Math.abs(this.raise - this.lifted), dt * 0.035)
     const building = this.call?.work?.built && this.stage === 'work'
     this.unbuilt.constant = building ? x - this.spec.length / 2 + this.done * this.spec.length : 1e6
+    // Cutting takes paints of her own for every ship, so only one that has something to cut does it: a hull half built, or one at
+    // either end of the water.
+    this.group.enabled = !!building || x - half < BLOCK.x0 - ENDS || x + half > BLOCK.x1 + ENDS
     const afloat = 1 - this.lifted / LIFT.up
     this.group.position.set(x, this.tilt.heave * afloat + this.lifted, z)
     this.group.rotation.set(this.tilt.roll * afloat, 0, this.tilt.pitch * afloat, 'YXZ')

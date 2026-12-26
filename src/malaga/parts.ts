@@ -1,6 +1,7 @@
 // The pieces that the Málaga designs are put together from. Everything stands on y = 0 and faces +z.
 import * as THREE from 'three/webgpu'
 import { ball, bar, bulb, chip, cone, cyl, glow, mat, pane, prism, rand, rbox, torus } from '../kit'
+import { figure, outfit } from '../models/people'
 import { C } from '../style'
 
 export interface Paint { wall: string; trim: string; roof: string }
@@ -188,9 +189,12 @@ export function climber(w: number, h: number, x: number, z: number, bloom: strin
   return at(g, x, y, z)
 }
 // How big people are drawn in the design being made: smaller in one that will be enlarged more than the rest.
-export const folk = { size: 1 }
+export const folk = { size: 1, plain: false }
 export function person(x: number, z: number, color: string, y = 0): Model {
-  const one = group(cyl(0.0075, 0.0105, 0.03, color, 0, 0.015, 0, 8), ball(0.0078, C.clay, 0, 0.037, 0))
+  // Who it is follows from where they stand, so that the same corner always has the same people.
+  const chance = rand(1 + (Math.abs(Math.round(x * 7919 + z * 104729)) % 9973))
+  const one = group(figure({ ...outfit(chance), top: color }, 0.046, (chance() - 0.5) * 0.9, folk.plain))
+  one.rotation.y = (chance() - 0.5) * 2.8
   one.scale.setScalar(folk.size)
   return at(group(one), x, y, z)
 }

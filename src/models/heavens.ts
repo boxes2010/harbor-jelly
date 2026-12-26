@@ -27,7 +27,7 @@ function melt(lumps: Lump[], field: Field, sides = 18): THREE.BufferGeometry {
     for (let i = 0; i < at.count; i++) {
       let [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)]
       let slope = [0, 0, 1]
-      for (let turn = 0; turn < 5; turn++) {
+      for (let turn = 0; turn < 3; turn++) {
         const d = field(x, y, z)
         slope = [(field(x + step, y, z) - d) / step, (field(x, y + step, z) - d) / step, (field(x, y, z + step) - d) / step]
         const steep = Math.max(0.2, slope[0] ** 2 + slope[1] ** 2 + slope[2] ** 2)
@@ -44,7 +44,7 @@ function melt(lumps: Lump[], field: Field, sides = 18): THREE.BufferGeometry {
 }
 
 // A long heap as one skin, wound round a spine along x: a heap this shape has no creases to hide.
-function sheath(field: Field, reach: number, y0: number, slices = 52, sides = 26): THREE.BufferGeometry {
+function sheath(field: Field, reach: number, y0: number, slices = 40, sides = 20): THREE.BufferGeometry {
   const inside = (x: number) => field(x, y0, 0) < 0
   const end = (way: number): number => {
     let [out, within] = [way * reach, 0]
@@ -65,8 +65,8 @@ function sheath(field: Field, reach: number, y0: number, slices = 52, sides = 26
     for (let k = 0; k <= sides; k++) {
       const turn = (k / sides) * Math.PI * 2
       const [dy, dz] = [Math.cos(turn), Math.sin(turn)]
-      let [low, high] = [0, 0.004]
-      while (high < 0.12 && field(x, y0 + dy * high, dz * high) < 0) high += 0.004
+      let [low, high] = [0, 0.012]
+      while (high < 0.12 && field(x, y0 + dy * high, dz * high) < 0) high += 0.012
       for (let n = 0; n < 9; n++) field(x, y0 + dy * (low + high) / 2, dz * (low + high) / 2) < 0 ? (low = (low + high) / 2) : (high = (low + high) / 2)
       const [y, z] = [y0 + dy * low, dz * low]
       const d = field(x, y, z)
@@ -118,11 +118,18 @@ export function bake(source: THREE.Object3D, cut = Infinity): THREE.BufferGeomet
     for (const name of Object.keys(part.attributes)) if (!['position', 'normal', 'color'].includes(name)) part.deleteAttribute(name)
     if (!part.attributes.color) {
       color.copy((mesh.material as THREE.MeshStandardMaterial).color)
-      part.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).map((_, i) => [color.r, color.g, color.b][i % 3]), 3))
+      const colors = new Float32Array(count * 3)
+      for (let i = 0; i < count; i++) color.toArray(colors, i * 3)
+      part.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     }
     let air: Air = {}
     for (let up: THREE.Object3D | null = object; up; up = up.parent) air = { ...(up.userData.air as Air | undefined), ...air }
-    part.setAttribute('air', new THREE.BufferAttribute(new Float32Array(count * 2).map((_, i) => (i % 2 ? Number(air.lit ?? false) : air.depth ?? 0)), 2))
+    const airs = new Float32Array(count * 2)
+    for (let i = 0; i < count; i++) {
+      airs[i * 2] = air.depth ?? 0
+      airs[i * 2 + 1] = Number(air.lit ?? false)
+    }
+    part.setAttribute('air', new THREE.BufferAttribute(airs, 2))
     part.computeBoundingBox()
     const { min, max } = part.boundingBox!
     const lot = max.x - min.x > cut ? NaN : Math.floor((min.x + max.x) / 2 / cut)
@@ -170,7 +177,7 @@ export function moonOf(face: string, prints: string, collar?: string): THREE.Gro
     for (const [a, b, c, s] of dents) d = 0.003 * Math.log(Math.exp(d / 0.003) + Math.exp((s - Math.hypot(x - a, y - b, z - c)) / 0.003))
     return d
   }
-  const body = melt([[0, 0, 0, r]], pressed, 90)
+  const body = melt([[0, 0, 0, r]], pressed, 64)
   // The clay is a little darker where it was pressed.
   const [plain, deep, now] = [new THREE.Color(face), new THREE.Color(prints), new THREE.Color()]
   const at = body.attributes.position

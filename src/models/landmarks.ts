@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
-import { ball, bar, bulb, chip, cone, cyl, fuse, hull, pane, prism, rand, rbox, torus } from '../kit'
+import { ball, bar, bulb, chip, cone, cyl, fuse, hull, mat, pane, prism, rand, rbox, torus } from '../kit'
+import { broadleaf, frond } from '../shore'
 import { C } from '../style'
 
 // What the famous harbours are known by. Every builder returns a model standing on the ground at its own
@@ -330,14 +331,15 @@ export function waveTowers(): THREE.Group {
 // A flowering cherry.
 export function sakura(r: number, random: () => number): THREE.Group {
   const g = new THREE.Group()
-  const trunk = cyl(0.007, 0.011, r * 1.3, C.timberDark, 0, r * 0.65, 0, 8)
-  trunk.rotation.z = (random() - 0.5) * 0.3
-  g.add(trunk)
-  for (let k = 0; k < 5; k++) {
-    const turn = (k / 5) * Math.PI * 2 + random()
-    g.add(ball(r * (0.55 + random() * 0.2), k % 2 ? C.pink : C.jellyBell, Math.cos(turn) * r * 0.5, r * (1.45 + random() * 0.3), Math.sin(turn) * r * 0.5))
+  // As many throws as ever, so that what is laid out after it stays where it was.
+  const seed = random()
+  for (let k = 0; k < 10; k++) random()
+  g.add(broadleaf(r * 2.5, seed * 7, seed * 3, [C.jellyGlow, C.pink, C.jellyBell]))
+  // Petals on the ground.
+  for (let k = 0; k < 7; k++) {
+    const [turn, far] = [seed * 9 + k * 2.4, r * (0.35 + ((k * 0.37 + seed) % 1) * 0.8)]
+    g.add(chip(0.006, 0.001, 0.005, k % 2 ? C.pink : C.jellyBell, Math.cos(turn) * far, 0.0035, Math.sin(turn) * far))
   }
-  g.add(ball(r * 0.62, C.pink, 0, r * 1.85, 0))
   return g
 }
 
@@ -632,10 +634,14 @@ export function fanPalm(h: number, random: () => number): THREE.Group {
   const top = [-Math.sin(lean) * h * 0.5, h * 0.98]
   for (let i = 0; i < 7; i++) {
     const turn = (i / 7) * Math.PI * 2 + random()
-    const frond = ball(0.034, i % 2 ? C.leaf : C.weed, top[0] + Math.cos(turn) * 0.03, top[1], Math.sin(turn) * 0.03)
-    frond.scale.set(1, 0.28, 0.4)
-    frond.rotation.set(0, -turn, -0.5, 'YXZ')
-    g.add(frond)
+    for (const k of [0, 1]) {
+      const leaf = new THREE.Mesh(frond, mat([C.leaf, C.weed, C.leafLight][(i + k) % 3]))
+      leaf.castShadow = leaf.receiveShadow = true
+      leaf.position.set(top[0], top[1], 0)
+      leaf.rotation.set(0, turn + k * 0.45, k ? 0.6 : -0.1, 'YXZ')
+      leaf.scale.set(0.062, 0.062, 0.085)
+      g.add(leaf)
+    }
   }
   g.add(ball(0.012, C.timber, top[0], top[1] - 0.014, 0))
   return g

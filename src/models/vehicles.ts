@@ -1,6 +1,8 @@
+import { trim } from '../trim'
 import * as THREE from 'three/webgpu'
 import { gleam } from '../gleam'
 import { ball, bar, bulb, chip, cyl, fuse, hull, pane, prism, rbox, torus } from '../kit'
+import { figure } from './people'
 import { C } from '../style'
 
 // Every road vehicle faces +x and carries its box on a bed centred at x = -0.02, with its top at y = 0.04.
@@ -48,7 +50,7 @@ export function tractor(tier: number): THREE.Group {
           g.add(wheel)
         }
       }
-      tractors.set(tier, fuse(g))
+      tractors.set(tier, trim(fuse(g), true))
       return tractors.get(tier)!.clone(true)
     }
     chassis(g, [-0.09, -0.052, 0.125])
@@ -63,7 +65,7 @@ export function tractor(tier: number): THREE.Group {
     } else {
       g.add(cyl(0.004, 0.004, 0.05, C.iron, 0.092, 0.07, 0.026, 6), chip(0.02, 0.022, 0.05, C.iron, 0.086, 0.04, 0))
     }
-    tractors.set(tier, fuse(g))
+    tractors.set(tier, trim(fuse(g), true))
   }
   return tractors.get(tier)!.clone(true)
 }
@@ -119,7 +121,7 @@ export function truck(style: number, color: string, tier = 0): THREE.Group {
         chip(0.02, 0.02, 0.073, C.glass, 0.138, 0.066, 0),
       )
     }
-    trucks.set(key, fuse(g))
+    trucks.set(key, trim(fuse(g), true))
   }
   return trucks.get(key)!.clone(true)
 }
@@ -181,10 +183,7 @@ let dockerModel: THREE.Group | null = null
 // A docker in a hard hat.
 export function docker(): THREE.Group {
   if (!dockerModel) {
-    const g = new THREE.Group()
-    const hat = ball(0.0105, C.signalYellow, 0, 0.048, 0)
-    hat.scale.y = 0.6
-    g.add(cyl(0.01, 0.013, 0.034, C.orange, 0, 0.017, 0, 10), ball(0.009, C.clay, 0, 0.042, 0), hat)
+    const g = new THREE.Group().add(figure({ clothes: 'worker', skin: C.skinTan, top: C.navy, low: C.slate, hair: C.timberDark }, 0.055, 0.3))
     dockerModel = fuse(g)
   }
   return dockerModel.clone(true)

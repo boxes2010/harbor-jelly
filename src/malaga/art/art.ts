@@ -8,7 +8,6 @@ export interface Skin {
   under: string
   apron: string
   joint: string
-  road: string
   yard: string
   line: string
   coping: string

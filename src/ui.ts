@@ -257,8 +257,6 @@ export class UI {
   constructor(
     private game: Game, private events: Events, private fx: Fx, private hooks: UIHooks, options: UIOptions,
   ) {
-    const root = document.documentElement.style
-    for (const [name, value] of Object.entries(C)) root.setProperty(`--c-${name}`, value)
     this.alerts = options.alerts
     this.shown = game.money
     city.start(game, {

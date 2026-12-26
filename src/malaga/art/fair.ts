@@ -33,7 +33,7 @@ const DRESSES = [[F.red, F.white, F.white], [F.white, F.red, F.pink], [F.pink, F
 export const fair: Omit<Art, 'water' | 'bed' | 'shoals'> = {
   day: FERIA_DAY,
   skin: {
-    sand: BAY.sand, under: BAY.honey, apron: F.albero, joint: F.alberoDark, road: F.road, yard: F.yard, line: F.white, coping: F.white, edge: F.red,
+    sand: BAY.sand, under: BAY.honey, apron: F.albero, joint: F.alberoDark, yard: F.yard, line: F.white, coping: F.white, edge: F.red,
     house: F.white, roof: F.red, trim: F.pink, shop: F.white, vault: F.red, door: F.sky, tank: F.white, band: F.pink,
   },
   wall(flat, from, to) {

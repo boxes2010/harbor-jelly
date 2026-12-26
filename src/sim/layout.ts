@@ -50,12 +50,15 @@ export const bollardNear = (x: number) => BOLLARDS.x0 + Math.round((x - BOLLARDS
 // Traffic keeps to the right and goes round one way: west along the yard road, east along the apron under
 // the quay cranes. Nothing stops in those two lanes. A vehicle pulls off to its right to be served: into a
 // bay beside the stacks, or under a quay crane. Idle tractors wait in quay bays no crane is using.
-export const BAY_Z = -0.63
-export const LANE_WEST = -0.535
-export const LANE_EAST = -0.375
-export const APRON_Z = -0.26
-export const TOWN_IN_Z = -0.352
-export const TOWN_OUT_Z = -0.255
+// The two lanes are one road, between the landside rail of the quay cranes and the stacks, and it runs straight on into the town.
+export const BAY_Z = -0.775
+export const LANE_WEST = -0.68
+export const LANE_EAST = -0.52
+export const APRON_Z = -0.33
+export const TOWN_IN_Z = LANE_WEST
+export const TOWN_OUT_Z = LANE_EAST
+// The edges of that road.
+export const ROAD = { z0: -0.735, z1: -0.462 }
 export const GATE_X = 4.15
 export const GATE_STOP_X = 3.74
 // Trucks come out of the tunnel at the far end of the town.

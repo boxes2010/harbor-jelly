@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BLOCK, GOODS_Z0, QUAY_TOP, TERMINAL_X0, ball, bar, bulb, chip, cone, cyl, fuse, pane, prism, rbox, slab, torus } from '../kit'
+import { BLOCK, QUAY_TOP, TOWN_BACK, TERMINAL_X0, ball, bar, bulb, chip, cone, cyl, fuse, pane, prism, rbox, slab, torus } from '../kit'
 import { GOODS, type GoodsId } from '../sim/game'
 import { C } from '../style'
 import type { Step } from './town'
@@ -35,7 +35,7 @@ export function goodsGround(): THREE.Group {
       )
     }
   }
-  g.add(rbox(TERMINAL_X0 - BLOCK.x0 - 0.2, 0.04, 0.026, C.moss, (BLOCK.x0 + TERMINAL_X0) / 2, GROUND + 0.02, GOODS_Z0 + 0.03, 0.01))
+  g.add(rbox(TERMINAL_X0 - BLOCK.x0 - 0.2, 0.04, 0.026, C.moss, (BLOCK.x0 + TERMINAL_X0) / 2, GROUND + 0.02, BLOCK.z0 + 0.03, 0.01))
   return g
 }
 
@@ -362,7 +362,8 @@ export function goodsSteps(): Step[] {
     const still = new THREE.Group()
     still.add(...parts(), ...TRIMMINGS[id][i]())
     const [x, z] = PLOTS[id]
-    still.position.set(x, GROUND + 0.004, z)
+    // The town, which these are put up with, has been set back.
+    still.position.set(x, GROUND + 0.004, z - TOWN_BACK)
     still.scale.setScalar(GROWN)
     return { place: id, step: i + 1, still: fuse(new THREE.Group().add(still)), loose: [], floaters: [], spinners: [] }
   }))

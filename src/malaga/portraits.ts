@@ -6,6 +6,7 @@ import { SMALL } from '../gleam'
 import { fuse } from '../kit'
 import { C } from '../style'
 import { CATALOG, build } from './catalog'
+import '../matte'
 
 const TILE = 240
 // `portrait()` in `city.ts` cuts the sheet up again, in the same number of columns.

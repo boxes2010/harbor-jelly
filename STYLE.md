@@ -44,7 +44,7 @@ Colour and shape values live in `src/style.ts`. This file explains the rules beh
 - Only the big ground slabs (`slab()`) have sharp edges, because they are the cut faces of the block.
 - Proportions are chunky and slightly exaggerated: thick crane legs, fat hulls, big lamps. Avoid thin wires except for cables.
 - Scale reference: a container is 0.18 × 0.08 × 0.08 (`BOX`). Size everything else relative to it.
-  One unit is about 32 m: a storey is about 0.1, a car 0.135 long, a person 0.055. A cathedral is many houses big, a kiosk is not.
+  One unit is about 32 m: a storey is about 0.1, a car 0.135 long, a person 0.065. A cathedral is many houses big, a kiosk is not.
 
 ## Models
 
@@ -74,8 +74,15 @@ which bakes it into a few meshes; only parts that move on their own stay separat
 - Goods from the market come in a box of their own shape: slatted crates of peaches, sacks of coffee, a block of marble on a flat
   rack, panes on edge, trays of blooms, a tank of perfume, bells in a timber frame, a white case with gilt frames. Each fills
   exactly the room of a box and is one mesh of plain paint.
-- **Ships grow in detail as well as size** (`grade` in `ships.ts`): a coaster has a house and a hatch; railings come with
-  the first dredging, then lashing bridges, a shield over the bow, tanks and solar panels, and a landing pad on the biggest.
+- **Ships grow up as they grow bigger** (`AGES` in `ships.ts`). A coaster is an old tramp: rust, a wooden house, a tall funnel, derricks, tyres
+  along her side. A feeder is a freighter of the fifties. The middle sizes are the ships of today, with rails, stairs and radar. The three biggest are
+  of tomorrow: white shells, ribbons of glass, domes, sails and lines of light.
+- **Every step up shows**, on cranes as on ships: the first quay crane already has ladders, walkways, wheels and striped feet, and each tier of
+  its drives adds gear (`fitOut` in `cranes.ts`). But the working gear stays plainer than the sights of the town, which are the finest things here.
+- **An ordinary box is painted, not modelled** (`crate.ts`): a few ribs, and one pale band round the better goods. Nothing more: there are hundreds of them.
+- **People are little wooden dolls**: a round head with hair, a shirt, trousers or a skirt, arms and legs. Plain clothes in the common colours, and
+  skin from the four `skin` tokens. No faces beyond two eyes and a nose.
+- **Trees have a trunk, boughs and clumps of leaves in three greens**, darker below. A few bear fruit or blossom. No two are quite alike.
 - The town is a waterfront street round a market square, an upper row on a terrace, a jetty of small boats and a
   mole. Every look shares the layout; the palette, the roofs, the trees and the landmarks change.
 - **A famous harbour is told by its skyline** (`src/models/landmarks.ts`): two or three things nobody could take
@@ -194,6 +201,8 @@ The interface is part of the toy: enamel pieces and painted tokens, not app chro
   line says in red what it waits for.
 - **The camera goes with the folder** (`UI.look`): to the cranes, the yard, the gate, the town, framed in the part of
   the strip that the panel leaves clear. It eases there in about half a second, and can be dragged on from there.
+- **While the game is got ready** a ship stands on plain paper and takes on boxes, column by column from the bow. She is as full as the work
+  is done, never by the clock, and one line under her says what is being done.
 - Changing port is a sheet of paper sliding across the view; the diorama is swapped while it is covered.
 
 ## Prompt for generating new content in this style

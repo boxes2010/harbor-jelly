@@ -1,9 +1,11 @@
 // The cats. One soft body, sculpted once, in a coat of its own.
 import * as THREE from 'three/webgpu'
-import { rbox } from '../kit'
+import { attribute, transformNormalToView, uniform } from 'three/tsl'
+import { PAINT, fuse, rbox } from '../kit'
 import { C } from '../style'
 import type { Design } from './homes'
 import { bead, bit, column, curve, detail, figure, lathe, made, pierced, sheet, tube, type P2, type P3 } from './fine'
+import { bent } from '../models/people'
 import { at, body, group, type Model, type Paint } from './parts'
 import { Soft, type Lump } from './soft'
 
@@ -29,7 +31,40 @@ const cat = (): Soft => (sculpted[detail.light ? 'light' : 'fine'] ??= new Soft(
   { a: [0, 50, 14.2], s: [2.8, 4.4, 2.6], k: 4 },
   ...pair((s) => ({ a: [s * 9, 58, 2], b: [s * 12.6, 74, 0.8], r: 7, r2: 0.35, s: [1, 1, 0.52], k: 2.4 })),
   ...TAIL.slice(1).map((b, k): Lump => ({ a: TAIL[k], b, r: 3.7 - k * 0.08, r2: 3.62 - k * 0.08, k: k ? 1.4 : 5 })),
-], [-25, -2, -21], [33, 76, 22], detail.light ? 2.5 : 1.25))
+], [-25, -2, -21], [33, 76, 22], detail.light ? 2.9 : 1.25))
+
+// On its feet: the same head on a long low body. The head is moved as a whole by `HEAD`, so that whatever a cat wears about its
+// head and neck goes with it.
+const HEAD: P3 = [0, -8, 17]
+const UPRIGHT: P3[] = [[0, 27, -24], [1, 36, -30], [2, 46, -31.5], [2.4, 55, -29], [1.6, 62, -31], [-1, 66, -34.5]]
+const LEGS: P2[] = [[-6.8, 11], [6.8, 11], [-7, -17], [7, -17]]
+let onFoot: Soft | null = null
+const walker = (): Soft => (onFoot ??= new Soft([
+  { a: [0, 22, 9], s: [11, 10.6, 11.5] },
+  { a: [0, 22.4, -4], s: [10.6, 9.8, 15], k: 6 },
+  { a: [0, 23, -16], s: [11.4, 11.2, 11.5], k: 6 },
+  ...LEGS.flatMap(([x, z], k): Lump[] => [{ a: [x, 19, z], b: [x, 4.5, z + (k < 2 ? 0.5 : -1)], r: k < 2 ? 5 : 5.6, r2: 3.9, k: 3 }, { a: [x, 3.2, z + 2.4], s: [4.4, 3.3, 5.6], k: 2 }]),
+  { a: [0, 25, 13], b: [0, 34, 20], r: 8.4, k: 5 },
+  { a: [0, 43, 20.2], s: [17.4, 14.2, 13.4], k: 4 },
+  ...pair((s) => ({ a: [s * 8.4, 38.4, 24], s: [8.8, 6.8, 7.4], k: 4 })),
+  ...pair((s) => ({ a: [s * 14, 39, 21.6], b: [s * 22.4, 35.6, 19.6], r: 3.8, r2: 0.5, k: 3 })),
+  ...pair((s) => ({ a: [s * 2.7, 37.4, 32.2], s: [3.9, 3, 3.5], k: 1.8 })),
+  { a: [0, 42, 31.2], s: [2.8, 4.4, 2.6], k: 4 },
+  ...pair((s) => ({ a: [s * 9, 50, 19], b: [s * 12.6, 66, 17.8], r: 7, r2: 0.35, s: [1, 1, 0.52], k: 2.4 })),
+  ...UPRIGHT.slice(1).map((b, k): Lump => ({ a: UPRIGHT[k], b, r: 3.7 - k * 0.1, r2: 3.6 - k * 0.1, k: k ? 1.4 : 5 })),
+], [-25, -2, -42], [25, 71, 39], 3.1))
+let walking = false
+// Where a point of the walking cat is on the sitting one, which is the one that its coat is drawn for.
+const seated = ([x, y, z]: P3, [nx, ny, nz]: P3): [P3, P3] => {
+  if (z < -21 && y > 26) {
+    const t = Math.min(0.999, Math.max(0, (y - 27) / 39)) * (TAIL.length - 1)
+    const [a, b] = [TAIL[Math.floor(t)], TAIL[Math.floor(t) + 1]]
+    return [[a[0] + (b[0] - a[0]) * (t % 1), a[1] + (b[1] - a[1]) * (t % 1), a[2] + (b[2] - a[2]) * (t % 1)], [nx, ny, nz]]
+  }
+  if (y - z * 0.25 > 26.5 && z > 5) return [[x, y - HEAD[1], z - HEAD[2]], [nx, ny, nz]]
+  if (y < 13) return [[x, y, y < 6.8 ? 8 : 1], [nx, ny, nz]]
+  return [[x, 10 + Math.min(1, Math.max(0, (z + 27) / 47)) * 27, (22 - y) * 0.95], [nx, nz, -ny]]
+}
 
 const fur = (wall: string, trim: string, roof: string = C.green): Paint => ({ wall, trim, roof })
 interface Coat {
@@ -81,7 +116,7 @@ const coated = (p: Paint, o: Coat) => ([x, y, z]: P3, [, , nz]: P3): string => {
   return p.wall
 }
 const oval3 = (r: P3, color: string, [x, y, z]: P3, roll = 0): THREE.Mesh => {
-  const mesh = made(new THREE.SphereGeometry(1, 18, 12), color)
+  const mesh = made(new THREE.SphereGeometry(1, detail.light ? 9 : 18, detail.light ? 6 : 12), color)
   mesh.scale.set(...r)
   mesh.rotation.z = roll
   mesh.position.set(x, y, z)
@@ -89,7 +124,8 @@ const oval3 = (r: P3, color: string, [x, y, z]: P3, roll = 0): THREE.Mesh => {
 }
 function dressed(p: Paint, o: Coat = {}, ...things: Parameters<typeof group>): Model {
   const soft = cat()
-  const g = group(soft.mesh(coated(p, { muzzle: o.points ? undefined : o.belly ?? p.trim, ...o })))
+  const coat = coated(p, { muzzle: o.points ? undefined : o.belly ?? p.trim, ...o })
+  const g = group(...(walking ? [] : [soft.mesh(coat)]))
   const dark = p.wall === C.rubber || p.wall === C.iron
   for (const s of [-1, 1]) {
     // Eyes: a rim, a bright iris, a wide pupil and two lights.
@@ -116,6 +152,15 @@ function dressed(p: Paint, o: Coat = {}, ...things: Parameters<typeof group>): M
   }
   const nose = soft.front(0, 47.6)
   g.add(oval3([1.9, 1.3, 1.1], o.nose ?? C.coral, nose), oval3([0.6, 0.3, 0.3], C.white, [nose[0] - 0.5, nose[1] + 0.6, nose[2] + 0.9]))
+  if (walking) {
+    // What is worn below the neck, or stands beside the cat, stays at home.
+    g.add(...things.filter((one) => new THREE.Box3().setFromObject(one).min.y > 27))
+    g.position.set(...HEAD).multiplyScalar(0.001)
+    g.scale.setScalar(0.001)
+    const all = group(walker().mesh((at, way) => coat(...seated(at, way))))
+    all.scale.setScalar(0.001)
+    return group(all, g)
+  }
   if (things.length) g.add(...things)
   g.scale.setScalar(0.001)
   return body({ w: 0.05, h: 0.074, d: 0.05, flat: true }, g)
@@ -238,3 +283,53 @@ export const CATS: Design[] = [
     return at(group(g), 0, 0.011, 0)
   } },
 ]
+
+// A walking cat steps by itself: `userData.gait` says where it is in its stride, how far it steps out and how it leans in a leap.
+const STEPPING = PAINT.clone()
+{
+  const gait = uniform(new THREE.Vector4(0, 0, 0, 1)).onObjectUpdate(({ object }, self) => {
+    const now = object?.userData.gait as THREE.Vector4 | undefined
+    if (now) self.value.copy(now)
+  })
+  const { place, face } = bent(attribute('joint', 'vec4') as unknown as THREE.Node<'vec4'>, gait as unknown as THREE.Node<'vec4'>, 0.0012, null)
+  STEPPING.positionNode = place
+  STEPPING.normalNode = transformNormalToView(face)
+}
+// A cat sitting up, for a town that has only its cats from here.
+export function sitting(style: string): THREE.Group {
+  const design = CATS.find(({ id }) => id === style)!
+  detail.light = true
+  try {
+    return fuse(design.build(design.paint))
+  } finally {
+    detail.light = false
+  }
+}
+// The same cat, in the same coat, on its feet and looking along +z.
+export function stroller(style: string, paint: Paint = CATS.find(({ id }) => id === style)!.paint): { model: THREE.Group; gait: THREE.Vector4 } {
+  const design = CATS.find(({ id }) => id === style)!
+  ;[walking, detail.light] = [true, true]
+  let model: THREE.Group
+  try {
+    model = fuse(design.build(paint))
+  } finally {
+    ;[walking, detail.light] = [false, false]
+  }
+  const gait = new THREE.Vector4(0, 0, 0, 1)
+  for (const mesh of model.children as THREE.Mesh[]) {
+    const at = mesh.geometry.attributes.position
+    const joint = new Float32Array(at.count * 4)
+    for (let k = 0; k < at.count; k++) {
+      const [x, y, z] = [at.getX(k) * 1000, at.getY(k) * 1000, at.getZ(k) * 1000]
+      if (y < 20 && z < 22) {
+        // The two legs at opposite corners go together. A leg bends into the body over a short way, so that the skin never tears.
+        const fore = z > -3
+        joint.set([0.018, (fore ? 11 : -17) / 1000, 0.62 * Math.min(1, Math.max(0, (20 - y) / 9)) * ((x < 0) === fore ? 1 : -1), 0], k * 4)
+      } else if (z < -24 && y > 26) joint.set([0.027, -0.024, 0.1 * Math.min(1, (y - 26) / 30), 1.2], k * 4)
+    }
+    mesh.geometry.setAttribute('joint', new THREE.BufferAttribute(joint, 4))
+    mesh.material = STEPPING
+    mesh.userData.gait = gait
+  }
+  return { model, gait }
+}

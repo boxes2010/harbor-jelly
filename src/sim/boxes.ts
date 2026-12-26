@@ -1,17 +1,13 @@
 import * as THREE from 'three/webgpu'
-import { BOX_GEO, LIVERIES, Model, PAINT, WARES_FROM, fuse, mat } from '../kit'
+import { BOX_GEO, Model, WARES_FROM } from '../kit'
+import { COATS, CRATE, crate, crates } from '../models/crate'
 import { wareModel } from '../models/wares'
-import { FINISH } from '../style'
 
 // A box of each livery, painted for good, for those that are on the move.
 const boxes = new Map<number, THREE.BufferGeometry>()
 function boxOf(color: number): THREE.BufferGeometry {
   let one = boxes.get(color)
-  if (!one) {
-    const plain = new THREE.Mesh(BOX_GEO, mat(LIVERIES[color], FINISH.paint))
-    plain.castShadow = true
-    boxes.set(color, (one = (fuse(new THREE.Group().add(plain)).children[0] as THREE.Mesh).geometry))
-  }
+  if (!one) boxes.set(color, (one = crate(color)))
   return one
 }
 
@@ -22,7 +18,7 @@ export class BoxPool {
     const mesh = this.free.pop() ?? new Model(BOX_GEO)
     if (color < WARES_FROM) {
       mesh.geometry = boxOf(color)
-      mesh.material = PAINT
+      mesh.material = CRATE
     } else Object.assign(mesh, wareModel(color))
     mesh.userData.color = color
     mesh.userData.cargo = undefined
@@ -46,12 +42,13 @@ export class Stock {
   private readonly most: number
   private readonly counts = new Map<THREE.InstancedMesh, number>()
   private readonly at = new THREE.Matrix4()
-  private readonly tint = new THREE.Color()
+  private readonly tints: THREE.InstancedBufferAttribute
 
   constructor(most: number) {
     this.most = Math.max(1, most)
-    this.mesh = this.lot(BOX_GEO, new THREE.MeshStandardMaterial({ roughness: FINISH.paint }))
-    this.mesh.setColorAt(0, new THREE.Color())
+    const { geometry, tints } = crates(this.most)
+    this.tints = tints
+    this.mesh = this.lot(geometry, CRATE)
   }
 
   private lot(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.InstancedMesh {
@@ -78,7 +75,7 @@ export class Stock {
       }
       const n = this.counts.get(lot) ?? 0
       lot.setMatrixAt(n, this.at.makeTranslation(x, y, z))
-      if (lot === this.mesh) lot.setColorAt(n, this.tint.set(LIVERIES[color]))
+      if (lot === this.mesh) this.tints.array.set(COATS[color], n * 4)
       this.counts.set(lot, n + 1)
     })
     for (const lot of [this.mesh, ...this.wares.values()]) {
@@ -86,7 +83,7 @@ export class Stock {
       // The pointer finds boxes by this sphere, which three only works out once.
       lot.boundingSphere = null
       lot.instanceMatrix.needsUpdate = true
-      if (lot.instanceColor) lot.instanceColor.needsUpdate = true
     }
+    this.tints.needsUpdate = true
   }
 }

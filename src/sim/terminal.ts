@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu'
-import { BLOCK, BOX, GOODS_Z0, QUAY_TOP, TERMINAL_X0, TERMINAL_X1, TOWN_Z0, discard, rbox } from '../kit'
+import { BLOCK, BOX, LAND_Z0, QUAY_TOP, TERMINAL_X0, TERMINAL_X1, discard, rbox } from '../kit'
 import { DRIVES, GANTRIES } from '../models/cranes'
 import { BOOTHS, RIGS, TRACTORS, barrier, booth, docker, signalMast } from '../models/vehicles'
 import { C } from '../style'
@@ -13,7 +13,7 @@ import { Gantry, type Lift } from './gantry'
 import { blueprint, outline, pulse } from './ghost'
 import { DROPS, HEFTY, wareIn } from './wares'
 import {
-  APRON_Z, BAY_Z, BERTH_X, CLASSES, GATE_STOP_X, GATE_X, GROUND_Y, LANE_Z,
+  APRON_Z, BAY_Z, BERTH_X, CLASSES, GATE_STOP_X, GATE_X, GROUND_Y, LANE_EAST, LANE_WEST, LANE_Z, ROAD,
   SIZES, TOWN_IN_Z, TRUCK_SPAWN_X, TUG_QUAY, afloat, deckOf, deepest, type ClassId,
 } from './layout'
 import { shipBody } from '../models/ships'
@@ -72,13 +72,13 @@ const GATE_BACKLOG = 20
 const CHANNEL_WAIT = 20
 // Seconds ships have lately spent waiting for the tide: beyond this, deeper dredging is worth it.
 const TIDE_WAIT = 30
-const BOOTH_Z = -0.76
+const BOOTH_Z = -0.905
 // How far either side of its centre a berth reaches along the quay.
 const BERTH_REACH = 1.62
 // Where the pointer stops meaning the quay and starts meaning the yard road, and where the gate area begins.
-const ROAD_EDGE = -0.48
+const ROAD_EDGE = ROAD.z1
 const GATE_AREA = 2.97
-const OFFICE = { x: 3.52, z: -1.02, w: 0.7, d: 0.34 }
+const OFFICE = { x: 3.52, z: -1.2, w: 0.7, d: 0.34 }
 const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), -GROUND_Y)
 const SEA = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 
@@ -109,7 +109,7 @@ const UNKNOWN_PACE = 10
 // Seconds between paydays.
 const PAYDAY = 60
 // Where crews wait outside the terminal office.
-const CREW_ROOM = { x: 3.27, z: -0.835, pitch: 0.05 }
+const CREW_ROOM = { x: 3.27, z: -0.98, pitch: 0.05 }
 const CRANE_COLORS = [C.signalRed, C.signalBlue, C.signalYellow, C.teal]
 // A crane sent to the next berth stops this far from its middle, on the side it came from.
 const MOVED_TO = 1.15
@@ -162,6 +162,20 @@ function dockerAt(place: number): THREE.Group {
 export class Terminal {
   readonly group = new THREE.Group()
   readonly yard = new Yard()
+  // For those who only wander about here (`folk.ts`), and whom nobody at work gives way to: the ships being worked, and whether the
+  // road stays clear between two points along it for so many seconds.
+  get worked(): Ship[] {
+    return this.ships.filter(({ stage }) => stage === 'work')
+  }
+  roadClear(x0: number, x1: number, seconds: number): boolean {
+    const [from, to] = [Math.min(x0, x1) - 0.24, Math.max(x0, x1) + 0.24]
+    return !this.onRoad.some((vehicle) => {
+      if (!vehicle.group.visible) return false
+      const { x, z, reach } = vehicle
+      // Westbound traffic keeps to the back of the road.
+      return z < (LANE_WEST + LANE_EAST) / 2 ? x > from && x < to + reach * seconds : x < to && x > from - reach * seconds
+    })
+  }
   readonly queue: Call[] = []
   // Ships off the timetable asking for a berth.
   readonly requests: Request[] = []
@@ -217,7 +231,7 @@ export class Terminal {
   // The dredger at work, and how deep it has made the channel so far.
   private dredger: Dredger | null = null
   private dredged: number
-  private seaway = new THREE.ClippingGroup()
+  private seaway = new THREE.Group()
   private masts = new THREE.Group()
   private mastKey = ''
   readonly roadside = new THREE.ClippingGroup()
@@ -260,7 +274,7 @@ export class Terminal {
         this.dredged = port.levels.dredge
     this.group.add(this.yard.mesh, this.ghosts, this.pads, this.roadside, this.seaway, this.masts, this.smoke.mesh)
     this.yard.load = (block) => this.gantries.get(block)?.pending ?? 0
-    for (const [x, z, side, lane] of [[TERMINAL_X1 - 0.02, BAY_Z - 0.068, 1, BAY_Z], [TERMINAL_X1, -0.272, -1, -0.335]]) {
+    for (const [x, z, side, lane] of [[TERMINAL_X1 - 0.02, BAY_Z - 0.068, 1, BAY_Z], [TERMINAL_X1, LANE_EAST + 0.063, -1, LANE_EAST]]) {
       const gate = barrier()
       gate.position.set(x, GROUND_Y, z)
       gate.scale.z = side
@@ -791,8 +805,8 @@ export class Terminal {
     }
 
     const at = new THREE.Vector3()
-    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= TOWN_Z0 && at.x > TERMINAL_X1 + 0.5 && at.x <= BLOCK.x1) return { kind: 'town' }
-    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= GOODS_Z0 && at.x >= BLOCK.x0 && at.x < TERMINAL_X0) return { kind: 'goods' }
+    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= LAND_Z0 && at.x > TERMINAL_X1 + 0.5 && at.x <= BLOCK.x1) return { kind: 'town' }
+    if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x >= BLOCK.x0 && at.x < TERMINAL_X0) return { kind: 'goods' }
     if (raycaster.ray.intersectPlane(GROUND, at) && at.z <= 0 && at.z >= BLOCK.z0 && at.x >= BLOCK.x0 && at.x <= TERMINAL_X1) {
       if (at.z < YARD.rowZ0 + 0.05) {
         const block = this.blockAt(at.x)

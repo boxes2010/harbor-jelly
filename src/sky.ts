@@ -1,8 +1,9 @@
+import { sharedly, steady } from './steady'
 import * as THREE from 'three/webgpu'
 import { attribute, color, float, fog, instanceIndex, mix, normalView, positionLocal, positionViewDirection, positionWorld, screenUV, smoothstep, time, uniform, userData, varying, vec3, vertexColor } from 'three/tsl'
 import { AIR, SMALL } from './gleam'
 import { HORIZONS } from './horizon'
-import { BLOCK, QUAY_Z, TOWN_Z0, discard, nightfall, rand, smooth } from './kit'
+import { BLOCK, LAND_Z0, QUAY_Z, discard, nightfall, rand, smooth } from './kit'
 import { artOf, type Art } from './malaga/art'
 import { nightnet, sunnet } from './malaga/art/inlay'
 import { bake, burst, cloud, moonOf, rocket, starShape, sunOf } from './models/heavens'
@@ -85,10 +86,10 @@ const STARS = 170
 const BIG_STARS = 26
 const SHELLS = 4
 const BACK = 150
-// The height of the port the close view shows, which the horizon cut-outs are drawn against.
-const CLOSE_VIEW = 1.95
-// The back edge of the quay lies further off than the middle of the picture, so more fits in there: this much, whatever the view.
-const BEYOND = 0.2165
+// How much height of the world the horizon is drawn against: the land has its right size where the picture takes in this much of
+// the port's back edge, which is where the land has its feet.
+const CLOSE_VIEW = 2.35
+const EDGE = new THREE.Vector3(0, 0.3, LAND_Z0)
 // How far to either side the shadow map reaches in the close views. With the whole port shown it takes in all of it.
 const NEAR_SHADOW = 11
 
@@ -98,8 +99,6 @@ const DEPTH = { cloud: 0.62, burst: 0.8, sun: 0.86, halo: 0.95, stars: 1 }
 const paceOf = (depth: number): number => Math.max(0.16, 0.66 - depth * 1.25)
 // The camera looks down on the port by this much, and so on the land behind it.
 const TILT = THREE.MathUtils.degToRad(24)
-// How high on the strip the land has its feet.
-const SHORE = 0.2
 
 interface Cloud {
   mesh: THREE.Mesh
@@ -128,34 +127,34 @@ export class Sky {
   night = 0
 
   private now = { tones: tonesOf(() => new THREE.Color()), sunIntensity: 0, skyIntensity: 0, night: 0 }
-  private top = uniform(new THREE.Color(C.paper))
-  private horizon = uniform(new THREE.Color(C.paper))
-  private floor = uniform(new THREE.Color(C.paper))
-  private cloudTone = uniform(new THREE.Color(C.white))
-  private hazeTone = uniform(new THREE.Color(C.paper))
-  private haze = uniform(0)
-  private mist = uniform(0)
-  private stars = uniform(0)
-  private moonlight = uniform(0)
+  private top = sharedly(uniform(new THREE.Color(C.paper)))
+  private horizon = sharedly(uniform(new THREE.Color(C.paper)))
+  private floor = sharedly(uniform(new THREE.Color(C.paper)))
+  private cloudTone = sharedly(uniform(new THREE.Color(C.white)))
+  private hazeTone = sharedly(uniform(new THREE.Color(C.paper)))
+  private haze = sharedly(uniform(0))
+  private mist = sharedly(uniform(0))
+  private stars = sharedly(uniform(0))
+  private moonlight = sharedly(uniform(0))
   private backdrop = new THREE.Group()
   private clouds: Cloud[] = []
   private starField: THREE.InstancedMesh
   private bigStars: THREE.InstancedMesh
   // The land behind each port, made when it is first seen, and how plainly it shows through the weather.
   private lands = new Map<Look | Art, THREE.Group>()
-  private distance = uniform(1)
+  private distance = sharedly(uniform(1))
   // The light on everything back here: where it comes from, as the camera sees it, and its colour in the light and in the shade.
-  private aim = uniform(new THREE.Vector3(0, 0, 1))
-  private bright = uniform(new THREE.Color(C.white))
-  private dim = uniform(new THREE.Color(C.white))
-  private cloudShade = uniform(new THREE.Color(C.paper))
-  private dusk = uniform(0)
+  private aim = sharedly(uniform(new THREE.Vector3(0, 0, 1)))
+  private bright = sharedly(uniform(new THREE.Color(C.white)))
+  private dim = sharedly(uniform(new THREE.Color(C.white)))
+  private cloudShade = sharedly(uniform(new THREE.Color(C.paper)))
+  private dusk = sharedly(uniform(0))
   private common: Lights
   private own: { art: Art; moods: ReturnType<typeof toned>; lights: Lights } | null = null
   private haloes: { sun: THREE.Mesh; moon: THREE.Mesh; spill: THREE.Mesh }
-  private halo = uniform(new THREE.Color(C.sun))
+  private halo = sharedly(uniform(new THREE.Color(C.sun)))
   private gold = new THREE.Color(C.signalYellow)
-  private sunlight = uniform(0)
+  private sunlight = sharedly(uniform(0))
   private clay: THREE.MeshBasicNodeMaterial
   private rain: THREE.InstancedMesh
   private seeds = new Float32Array(RAIN.drops * 3)
@@ -229,7 +228,7 @@ export class Sky {
     // The land. The further off, the more of the sky it takes on. Its windows light up after dark.
     const ground = tint.mul(mix(this.dim, this.bright, lit)).add(this.bright.mul(edge).mul(0.06))
     const lamps = mix(ground, color(C.windowGlow), this.dusk.mul(air.y))
-    this.clay = solid(mix(lamps, paper, air.x.mul(float(1).sub(this.dusk.mul(air.y).mul(0.8)))), this.distance)
+    this.clay = steady(solid(mix(lamps, paper, air.x.mul(float(1).sub(this.dusk.mul(air.y).mul(0.8)))), this.distance))
 
     // A sweet: clear at the heart, deeper at the rim, with one soft light on it.
     const shine = smoothstep(0.9, 0.985, skin.dot(positionViewDirection.add(vec3(-0.45, 0.62, 0)).normalize()))
@@ -333,6 +332,11 @@ export class Sky {
     scene.add(this.rain)
   }
 
+  // Has the land behind a port made before it is needed.
+  prepare(look: Look, art: Art | null): void {
+    ;(art ? this.landOf(art, art.sky.land) : this.landOf(look, HORIZONS[look])).visible = false
+  }
+
   // The land behind a port, in a few meshes however much stands on it. It runs on well past the edges of most screens.
   private landOf(key: Look | Art, make: () => THREE.Group): THREE.Group {
     let land = this.lands.get(key)
@@ -371,23 +375,28 @@ export class Sky {
   // goes along too, the slower the further off it lies, and as the view draws off to the whole port the far rows shrink the least,
   // as hills do. Called again once the camera has moved, or it would trail a frame behind.
   private behind: THREE.Group | null = null
-  follow(view: { x: number; tall: number }): void {
+  private readonly edge = new THREE.Vector3()
+  follow(view: { x: number }): void {
     const land = this.behind
     if (!land) return
-    const scale = (CLOSE_VIEW + BEYOND) / (view.tall + BEYOND)
-    land.position.y = SHORE * scale
+    // Where the back edge is on the screen now, and how much height fits in at that distance.
+    this.camera.updateMatrixWorld()
+    const at = this.edge.copy(EDGE).setX(this.camera.position.x).applyMatrix4(this.camera.matrixWorldInverse)
+    const fits = -at.z * 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+    const scale = CLOSE_VIEW / fits
+    land.position.y = at.y / fits
     for (const row of land.children) {
       const pace: number = row.userData.pace
       const size = scale < 1 ? scale ** Math.min(1, 0.27 + pace * 1.1) : scale
       row.scale.setScalar(size)
-      row.position.x = (0.1 - (view.x * pace) / (CLOSE_VIEW + BEYOND)) * size
+      row.position.x = (0.1 - (view.x * pace) / CLOSE_VIEW) * size
     }
   }
 
   // `jump` takes the weather over at once, for a change of port.
   // `speed` is how many times faster than life the game runs, which the whole sky keeps up with.
   // `view` is the stretch of quay on screen: where it is centred, how wide it is and how much height it shows.
-  update(dt: number, hour: number, goal: Weather, view: { x: number; span: number; tall: number; shift: number }, water: Water, look: Look, art: Art | null = null, jump = false, speed = 1): void {
+  update(dt: number, hour: number, goal: Weather, view: { x: number; span: number; tall: number }, water: Water, look: Look, art: Art | null = null, jump = false, speed = 1): void {
     const w = this.weather
     // Seconds of the game's own time. Past this the clouds would only flicker.
     const passed = dt * Math.min(speed, 60)
@@ -424,8 +433,6 @@ export class Sky {
     cloud.lerp(dark.multiplyScalar(0.82), w.gloom * 0.7)
     this.hazeTone.value.copy(horizon)
     this.distance.value = (1 - 0.75 * w.mist) * (1 - 0.3 * w.cover ** 3) * (1 - 0.3 * w.gloom)
-    // The sky itself stays where it is on the screen when the view looks up or down.
-    const lift = -view.shift
     const shown = own ? this.landOf(own.art, own.art.sky.land) : this.landOf(look, HORIZONS[look])
     for (const land of this.lands.values()) land.visible = land === shown
     this.behind = shown
@@ -500,14 +507,13 @@ export class Sky {
       const x = (((c.x + this.drift * c.speed - view.x * 0.03) % BELT) + BELT) % BELT
       const out = 1 - c.mesh.position.z * this.backdrop.scale.x / BACK
       c.mesh.position.x = (x - BELT / 2) * out
-      c.mesh.position.y = (c.y + lift) * out
+      c.mesh.position.y = c.y * out
       c.mesh.rotation.y = -Math.atan2((x - BELT / 2) * this.backdrop.scale.x, BACK)
       c.mesh.userData.presence = c.weight * smooth((w.cover - c.from) / 0.14) * (1 - 0.5 * w.mist)
       c.mesh.visible = c.mesh.userData.presence > 0.002
     }
     this.stars.value = smooth((now.night - 0.6) / 0.4) * (1 - w.cover) ** 1.5 * (1 - 0.8 * w.mist)
     for (const field of [this.starField, this.bigStars]) {
-      field.position.y = lift
       field.visible = this.stars.value > 0.002
     }
 
@@ -515,7 +521,7 @@ export class Sky {
     // In the east both keep low until they are clear of the status chips.
     const ride = (arc: number): [number, number] => {
       const high = Math.sin(arc)
-      return [this.camera.aspect * 0.38 * Math.cos(arc), 0.29 + lift + 0.105 * (arc < Math.PI / 2 ? high ** 5 : high)]
+      return [this.camera.aspect * 0.38 * Math.cos(arc), 0.29 + 0.105 * (arc < Math.PI / 2 ? high ** 5 : high)]
     }
     const lights = own?.lights ?? this.common
     for (const set of [this.common, this.own?.lights]) if (set && set !== lights) for (const mesh of [set.sun, set.moon, ...set.shells.flatMap(({ heads, rocket }) => [rocket, ...heads])]) mesh.visible = false
@@ -540,7 +546,7 @@ export class Sky {
       hang(lights.moon, x, y, 1.2, DEPTH.sun)
       hang(this.haloes.moon, x, y, 0.26, DEPTH.halo)
     }
-    this.celebrate(dt * hurry(speed), lights.shells, smooth(Math.min(up, 5 - up) / 0.6) * (1 - 0.7 * w.cover), lift, hang)
+    this.celebrate(dt * hurry(speed), lights.shells, smooth(Math.min(up, 5 - up) / 0.6) * (1 - 0.7 * w.cover), hang)
 
     if (own) {
       const low = (1 - Math.max(0, Math.sin(arc))) ** 1.5 * (1 - now.night)
@@ -554,7 +560,7 @@ export class Sky {
 
   // The fair's fireworks: each climbs, opens fast and then ever slower, sinks a little and goes out. Then another goes up
   // somewhere else in another colour.
-  private celebrate(dt: number, shells: Shell[], show: number, lift: number, hang: (mesh: THREE.Mesh, x: number, y: number, size: number, z: number) => void): void {
+  private celebrate(dt: number, shells: Shell[], show: number, hang: (mesh: THREE.Mesh, x: number, y: number, size: number, z: number) => void): void {
     this.party += dt
     const { climb, open, fade } = FLIGHT
     for (const shell of shells) {
@@ -577,14 +583,14 @@ export class Sky {
       const up = Math.min(1, age / climb)
       rocket.userData.presence = show * smooth(up * 8) * smooth((1 - up) * 7)
       rocket.visible = rocket.userData.presence > 0.002
-      if (rocket.visible) hang(rocket, shell.x, shell.y + lift - 0.2 * (1 - up) ** 2, 1, DEPTH.burst)
+      if (rocket.visible) hang(rocket, shell.x, shell.y - 0.2 * (1 - up) ** 2, 1, DEPTH.burst)
       const since = age - climb
       heads.forEach((head, k) => {
         head.userData.presence = k === shell.head && since > 0 ? show * smooth(since * 6) * (1 - smooth((since - open) / fade)) : 0
         head.visible = head.userData.presence > 0.002
         if (!head.visible) return
         const spread = 1 - Math.exp(-since * 3.2)
-        hang(head, shell.x, shell.y + lift - 0.009 * since ** 1.6, shell.size * (0.12 + 0.88 * spread + 0.04 * since), DEPTH.burst)
+        hang(head, shell.x, shell.y - 0.009 * since ** 1.6, shell.size * (0.12 + 0.88 * spread + 0.04 * since), DEPTH.burst)
         head.rotation.z = since * 0.08
       })
     }
@@ -611,7 +617,7 @@ export class Sky {
       streak.position.set(
         view.x - width / 2 + ((((x - view.x) % width) + width) % width),
         RAIN.top - fallen,
-        TOWN_Z0 + ((seeds[i * 3 + 1] * 7.3 + seeds[i * 3 + 2]) % 1) * (BLOCK.z1 - TOWN_Z0 + 0.3),
+        LAND_Z0 + ((seeds[i * 3 + 1] * 7.3 + seeds[i * 3 + 2]) % 1) * (BLOCK.z1 - LAND_Z0 + 0.3),
       )
       streak.updateMatrix()
       this.rain.setMatrixAt(i, streak.matrix)

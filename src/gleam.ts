@@ -1,5 +1,6 @@
 // What light does after dark beyond the lamp itself: a soft halo round it, a pool of light on the ground below, streaks on
 // the water, and the beam of a lighthouse. None of it lights anything: it is laid over the picture, and fades in with the dusk.
+import { sharedly } from './steady'
 import * as THREE from 'three/webgpu'
 import { attribute, float, normalView, positionViewDirection, uniform, uv, vertexColor } from 'three/tsl'
 import { C } from './style'
@@ -9,7 +10,7 @@ export const AIR = 1
 // Small things that throw no shadow (panes, lamps, trimmings). Contact shading leaves them out too.
 export const SMALL = 3
 // How dark it is, from 0 to 1.
-export const dark = uniform(0)
+export const dark = sharedly(uniform(0))
 // By day the glows are nothing at all, and are not drawn either.
 export function darken(how: number): void {
   dark.value = how

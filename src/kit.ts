@@ -1,17 +1,20 @@
 import * as THREE from 'three/webgpu'
 import { attribute, float, mix, uniform, varying, vec4 } from 'three/tsl'
 import { SMALL, darken, type Lamp } from './gleam'
+import { sharedly, steady } from './steady'
 import { C, FINISH, FORM } from './style'
 
 // One unit is about 32 metres: a box is 0.08 high, a storey about 0.1, a car 0.135 long, someone out walking 0.055.
 // The ground the port sits on. The quay runs west from the town, long enough for four berths, and past the
 // last of them to the goods yard. The terminal's own roads and buildings lie between TERMINAL_X0 and TERMINAL_X1.
-// The town and the goods yard reach further back than the terminal does.
-export const BLOCK = { x0: -19, x1: 14.4, z0: -1.2, z1: 1.3 }
-export const TOWN_Z0 = -2.7
-// The town has built its quay out into the water, for a promenade.
-export const TOWN_FRONT = 0.2
-export const GOODS_Z0 = -1.75
+// It is as deep all along: a flat stretch from the water to the foot of a terrace, at `z0`, and the terrace behind that, as far as LAND_Z0.
+export const BLOCK = { x0: -19, x1: 14.4, z0: -1.72, z1: 1.3 }
+export const LAND_Z0 = -2.95
+// The town is laid out in measures of its own, about a road nearer the water, and set back by this much so that its road meets
+// the terminal's. Its back edge and its quay, in those measures.
+export const TOWN_BACK = -0.33
+export const TOWN_Z0 = LAND_Z0 - TOWN_BACK
+export const TOWN_FRONT = -TOWN_BACK
 export const QUAY_Z = 0
 export const QUAY_TOP = 0.14
 export const SEABED = -0.25
@@ -97,6 +100,50 @@ function rounding(steps: number): Rounding {
 // How finely a curve of this radius is worth drawing: at the close view a unit is some 570 pixels of a sharp screen.
 const steps = (radius: number): number => (radius < 0.005 ? 1 : radius < 0.02 ? 2 : FORM.cornerSegments)
 const sides = (radius: number, most: number): number => Math.min(most, Math.max(5, Math.round(6 + radius * 600)))
+// Posts, cones and balls likewise: three.js works each one out corner by corner, and a port is built of tens of thousands. So each kind is
+// worked out once, and stretched from then on. What does not differ is shared, so turn the mesh and not its shape.
+const kinds = new Map<string, THREE.BufferGeometry>()
+function kindOf(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let kind = kinds.get(key)
+  if (!kind) kinds.set(key, (kind = make()))
+  return kind
+}
+export function post(rTop: number, rBottom: number, h: number, segments: number): THREE.BufferGeometry {
+  const [top, bottom] = [Number(rTop > 0), Number(rBottom > 0)]
+  const kind = kindOf(`${segments}|${top}|${bottom}`, () => new THREE.CylinderGeometry(top, bottom, 1, segments))
+  const [from, facing] = [kind.attributes.position.array, kind.attributes.normal.array]
+  const [place, normal] = [new Float32Array(from.length), new Float32Array(from.length)]
+  const slope = (rBottom - rTop) / h
+  const size = 1 / Math.sqrt(1 + slope * slope)
+  for (let i = 0; i < place.length; i += 3) {
+    const r = from[i + 1] > 0 ? rTop : rBottom
+    place[i] = from[i] * r
+    place[i + 1] = from[i + 1] * h
+    place[i + 2] = from[i + 2] * r
+    const [x, y, z] = [facing[i], facing[i + 1], facing[i + 2]]
+    const round = Math.sqrt(x * x + z * z)
+    // The two ends are flat.
+    normal[i] = round ? (x / round) * size : 0
+    normal[i + 1] = round ? slope * size : y
+    normal[i + 2] = round ? (z / round) * size : 0
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(place, 3))
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
+  geometry.setAttribute('uv', kind.attributes.uv)
+  return geometry.setIndex(kind.index)
+}
+export function round(r: number, across: number, down: number): THREE.BufferGeometry {
+  const kind = kindOf(`${across}|${down}`, () => new THREE.SphereGeometry(1, across, down))
+  const from = kind.attributes.position.array
+  const place = new Float32Array(from.length)
+  for (let i = 0; i < place.length; i++) place[i] = from[i] * r
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(place, 3))
+  geometry.setAttribute('normal', kind.attributes.normal)
+  geometry.setAttribute('uv', kind.attributes.uv)
+  return geometry.setIndex(kind.index)
+}
 export function rounded(w: number, h: number, d: number, radius: number, fine = steps(radius)): THREE.BufferGeometry {
   const r = Math.min(w / 2, h / 2, d / 2, radius)
   const { side, facing, index } = rounding(fine)
@@ -137,22 +184,26 @@ const windows = [0, 1].map(() => new THREE.MeshStandardMaterial({
 // Every glowing material, with its colour and strength: `fuse()` notes down where its lamps are, for the glow round them (`gleam.ts`).
 const glowing = new WeakMap<THREE.Material, { color: string; strength: number; dusk: boolean }>()
 
+// The layer of what is drawn through a crowd. The cameras do not see it, the pointer does.
+export const STAND_IN = 2
+
 // The one paint of every fused model. All that parts of it differ in is written at their corners: `tint` holds the colour (its
 // square root, which keeps dark tones exact in a byte) and the roughness; `shine` holds how strongly a lamp burns, whether the
 // dusk brings it up, and which lot of windows a pane belongs to. So a model is one thing to draw, whatever it is made of.
 const BRIGHTEST = 4
-const lampLevel = uniform(1)
-const windowLevel = [uniform(0), uniform(0)]
+const lampLevel = sharedly(uniform(1))
+const windowLevel = [sharedly(uniform(0)), sharedly(uniform(0))]
 const tint = attribute('tint', 'vec4') as unknown as THREE.Node<'vec4'>
 const painting = tint.xyz.mul(tint.xyz)
 const shining = attribute('shine', 'vec4') as unknown as THREE.Node<'vec4'>
-export const PAINT = new THREE.MeshStandardNodeMaterial()
+export const PAINT = steady(new THREE.MeshStandardNodeMaterial())
+PAINT.shadowSide = THREE.FrontSide
 PAINT.colorNode = varying(vec4(painting, 1))
 PAINT.roughnessNode = varying(tint.w)
 // The light a fused model gives off by itself.
 export const shineOf = varying(
   painting.mul(shining.x.mul(BRIGHTEST)).mul(mix(float(1), lampLevel, shining.y))
-    .add((uniform(new THREE.Color(C.windowGlow)) as unknown as THREE.Node<'vec3'>).mul(shining.z.mul(windowLevel[0]).add(shining.w.mul(windowLevel[1])))),
+    .add((sharedly(uniform(new THREE.Color(C.windowGlow))) as unknown as THREE.Node<'vec3'>).mul(shining.z.mul(windowLevel[0]).add(shining.w.mul(windowLevel[1])))),
 ) as unknown as THREE.Node<'vec3'>
 PAINT.emissiveNode = shineOf
 // The colour of a fused model at a point, for a paint made from this one.
@@ -191,7 +242,7 @@ export function nightfall(night: number): void {
 
 // A small lamp: the one kind of thing that glows.
 export function bulb(r: number, color: string, x = 0, y = 0, z = 0, intensity = 1.5): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), glow(color, intensity))
+  const mesh = new THREE.Mesh(round(r, 8, 6), glow(color, intensity))
   mesh.position.set(x, y, z)
   return mesh
 }
@@ -246,20 +297,26 @@ export function cyl(
   rTop: number, rBottom: number, h: number, color: string,
   x = 0, y = 0, z = 0, segments = FORM.curveSegments,
 ): THREE.Mesh {
-  const mesh = lit(new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, h, sides(Math.max(rTop, rBottom), segments)), mat(color)))
+  const mesh = lit(new THREE.Mesh(post(rTop, rBottom, h, sides(Math.max(rTop, rBottom), segments)), mat(color)))
   mesh.position.set(x, y, z)
   return mesh
 }
 
 export function ball(r: number, color: string, x = 0, y = 0, z = 0): THREE.Mesh {
-  const round = Math.min(20, Math.max(8, Math.round(8 + r * 300)))
-  const mesh = lit(new THREE.Mesh(new THREE.SphereGeometry(r, round, Math.round(round * 0.7)), mat(color)))
+  const across = Math.min(20, Math.max(8, Math.round(8 + r * 300)))
+  const mesh = lit(new THREE.Mesh(round(r, across, Math.round(across * 0.7)), mat(color)))
   mesh.position.set(x, y, z)
   return mesh
 }
 
+// Something too slight to throw a shadow worth drawing: a rail, a rung, a painted stripe. It costs a third of what a solid part does.
+export function slight<T extends THREE.Object3D>(part: T): T {
+  part.castShadow = false
+  return part
+}
+
 export function cone(r: number, h: number, color: string, x = 0, y = 0, z = 0, segments = FORM.curveSegments): THREE.Mesh {
-  const mesh = lit(new THREE.Mesh(new THREE.ConeGeometry(r, h, sides(r, segments)), mat(color)))
+  const mesh = lit(new THREE.Mesh(post(0, r, h, sides(r, segments)), mat(color)))
   mesh.position.set(x, y, z)
   return mesh
 }
@@ -311,6 +368,9 @@ const ballAt = new THREE.Sphere()
 const back = new THREE.Matrix4()
 const local = new THREE.Ray()
 const corners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+// Every triangle of a shape, with those that are never drawn (`trim.ts`).
+export const wholeOf = (geometry: THREE.BufferGeometry): THREE.BufferAttribute => (geometry.userData.whole ?? geometry.index) as THREE.BufferAttribute
+
 export class Model extends THREE.Mesh {
   override raycast(ray: THREE.Raycaster, hits: THREE.Intersection[]): void {
     const { geometry } = this
@@ -319,7 +379,7 @@ export class Model extends THREE.Mesh {
     if (!geometry.boundingSphere) geometry.computeBoundingSphere()
     if (!ray.ray.intersectsSphere(ballAt.copy(geometry.boundingSphere!).applyMatrix4(this.matrixWorld))) return
     local.copy(ray.ray).applyMatrix4(back.copy(this.matrixWorld).invert())
-    const [index, place] = [geometry.index!.array, geometry.attributes.position.array]
+    const [index, place] = [wholeOf(geometry).array, geometry.attributes.position.array]
     const [a, b, c] = corners
     const found = new THREE.Vector3()
     let best: THREE.Intersection | null = null
@@ -362,7 +422,7 @@ function joined(parts: Part[], painted: boolean): THREE.BufferGeometry {
   for (const { shape } of parts) {
     if (!shape.attributes.normal) shape.computeVertexNormals()
     corners += shape.attributes.position.count
-    turns += shape.index?.count ?? shape.attributes.position.count
+    turns += shape.index ? wholeOf(shape).count : shape.attributes.position.count
   }
   const place = new Float32Array(corners * 3)
   const facing = new Int8Array(corners * 4)
@@ -422,8 +482,8 @@ function joined(parts: Part[], painted: boolean): THREE.BufferGeometry {
       facing[f + 1] = Math.round(ny * size)
       facing[f + 2] = Math.round(nz * size)
     }
-    const order = shape.index?.array
-    const count = shape.index?.count ?? position.count
+    const order = shape.index && wholeOf(shape).array
+    const count = order?.length ?? position.count
     for (let i = 0; i < count; i++) index[t + i] = v + (order ? order[i] : i)
     const inner = shape.userData.parts as Float32Array | undefined
     if (inner) {

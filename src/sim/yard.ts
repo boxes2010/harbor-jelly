@@ -6,7 +6,7 @@ import { BERTH_X, GROUND_Y } from './layout'
 import { random } from './random'
 
 export const YARD = {
-  rows: 5, rowZ0: -0.72, rowPitch: 0.088,
+  rows: 8, rowZ0: -0.865, rowPitch: 0.088,
   colPitch: 0.192, blockCols: 6, blockGap: 0.2, blocks: 12, x0: -13.01, maxTiers: 6,
 }
 export const YARD_SIZE = {
@@ -24,7 +24,7 @@ export const UNLOCK_ORDER = Array.from({ length: YARD.blocks }, (_, block) => bl
 export const AISLES = Array.from({ length: YARD.blocks * 2 + 1 }, (_, k) =>
   YARD.x0 - (YARD.colPitch + YARD.blockGap) / 2 + (k * BLOCK_PITCH) / 2)
 export const AISLE_TURN = 0.17
-const EXPORT_ROWS = 2
+const EXPORT_ROWS = 3
 
 export type Kind = 'import' | 'export'
 export interface YardBox { color: number; kind: Kind; reserved: boolean; readyAt: number }
@@ -119,6 +119,12 @@ export class Yard {
       for (const box of stack) if (box.kind === 'import' && !box.reserved && box.readyAt <= now) n++
     }
     return n
+  }
+
+  // Whether a stack is about to be reached for: a box is on its way to it, or one of its own is promised.
+  wanted(ref: StackRef): boolean {
+    const i = this.at(ref)
+    return this.incoming[i] > 0 || this.stacks[i].some(({ reserved }) => reserved)
   }
 
   height(ref: StackRef): number {

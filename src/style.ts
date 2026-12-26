@@ -35,6 +35,11 @@ export const C = {
   rock: '#b9b0a2',
   sand: '#ecdcb4',
   clay: '#f0a48f',
+  skinPale: '#f3c7a8',
+  skinTan: '#dba27c',
+  skinBrown: '#a86f4e',
+  skinDark: '#74492f',
+  straw: '#e6c987',
   timber: '#7a5a44',
   timberDark: '#5d4037',
   brick: '#8a6a5a',
@@ -190,7 +195,7 @@ export const BAY = {
 } as const
 export const FERIA = {
   red: '#d9303e', carmine: '#a81f3f', pink: '#f0588c', blossom: '#f9b3c6', white: '#fff6ea', albero: '#e8b04c',
-  alberoDark: '#cf9236', lime: '#a9c23f', sky: '#29a9c9', marigold: '#ff9e2c', violet: '#8a4bb0', road: '#6d5a62',
+  alberoDark: '#cf9236', lime: '#a9c23f', sky: '#29a9c9', marigold: '#ff9e2c', violet: '#8a4bb0',
   yard: '#7d6870',
 } as const
 

@@ -1,3 +1,4 @@
+import { trim } from '../trim'
 import * as THREE from 'three/webgpu'
 import { BOX, stretch, strand } from '../kit'
 import { CRANE_FAMILIES, drivePack, quayCrane, spreader, trolley } from '../models/cranes'
@@ -110,6 +111,8 @@ export class Crane {
     this.hang = model.hang
     this.drive = drivePack(tier)
     this.group.add(this.frame, this.boom, this.drive)
+    trim(this.frame)
+    trim(this.drive)
     return true
   }
 
